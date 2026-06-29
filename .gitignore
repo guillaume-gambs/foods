@@ -1,0 +1,9 @@
+# Build artifacts
+/server
+/bin/
+
+# Local SQLite data (lives on a mounted volume, never committed)
+/data/
+
+# Go test/coverage
+*.out
