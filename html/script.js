@@ -16,6 +16,10 @@ class FoodApp {
         this.categoryFilters = [];
         this.ratingFilters = [];
 
+        // Auth + notation state
+        this.user = null;
+        this.rateFoods = [];
+
         // État du jeu
         this.gameState = {
             score: 0,
@@ -41,6 +45,7 @@ class FoodApp {
         this.displaySuggestions();
         this.search();
         this.updateGameStats();
+        await this.checkAuth();
     }
 
     async loadFoods() {
@@ -82,6 +87,17 @@ class FoodApp {
 
         // Formulaire de suggestion
         document.getElementById('suggestBtn').addEventListener('click', () => this.submitSuggestion());
+
+        // Connexion
+        document.getElementById('loginSubmit').addEventListener('click', () => this.submitLogin());
+        document.getElementById('loginCancel').addEventListener('click', () => this.closeLoginModal());
+        document.getElementById('loginPassword').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') this.submitLogin();
+        });
+
+        // Panneau de notation
+        document.getElementById('rateSearch').addEventListener('input', () => this.renderRateList());
+        document.getElementById('rateProfile').addEventListener('change', () => this.loadRateFoods());
     }
 
     switchMode(mode) {
@@ -336,6 +352,227 @@ class FoodApp {
         document.getElementById('streak').textContent = this.gameState.streak;
         document.getElementById('bestStreak').textContent = this.gameState.bestStreak;
         document.getElementById('total').textContent = this.gameState.total;
+    }
+
+    // ---- Authentification ----
+    async checkAuth() {
+        try {
+            const res = await fetch('/api/me', { credentials: 'same-origin' });
+            this.user = res.ok ? await res.json() : null;
+        } catch (error) {
+            this.user = null;
+        }
+        this.renderUserArea();
+        this.updateAuthUI();
+    }
+
+    renderUserArea() {
+        const area = document.getElementById('userArea');
+        area.innerHTML = '';
+        if (this.user) {
+            const span = document.createElement('span');
+            span.className = 'user-info';
+            span.textContent = `${this.user.username} (${this.user.role})`;
+            const btn = document.createElement('button');
+            btn.className = 'btn-link';
+            btn.textContent = 'Déconnexion';
+            btn.addEventListener('click', () => this.logout());
+            area.appendChild(span);
+            area.appendChild(btn);
+        } else {
+            const btn = document.createElement('button');
+            btn.className = 'btn-link';
+            btn.textContent = '🔐 Connexion';
+            btn.addEventListener('click', () => this.openLoginModal());
+            area.appendChild(btn);
+        }
+    }
+
+    updateAuthUI() {
+        const rateBtn = document.getElementById('rateModeBtn');
+        if (this.user) {
+            rateBtn.style.display = '';
+            this.populateRateProfiles();
+        } else {
+            rateBtn.style.display = 'none';
+            if (document.getElementById('rate-panel').classList.contains('active')) {
+                this.switchMode('search');
+            }
+        }
+    }
+
+    openLoginModal() {
+        document.getElementById('loginError').textContent = '';
+        document.getElementById('loginUsername').value = '';
+        document.getElementById('loginPassword').value = '';
+        document.getElementById('loginModal').style.display = 'flex';
+        document.getElementById('loginUsername').focus();
+    }
+
+    closeLoginModal() {
+        document.getElementById('loginModal').style.display = 'none';
+    }
+
+    async submitLogin() {
+        const username = document.getElementById('loginUsername').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        const errorDiv = document.getElementById('loginError');
+        errorDiv.textContent = '';
+        if (!username || !password) {
+            errorDiv.textContent = 'Identifiant et mot de passe requis.';
+            return;
+        }
+        try {
+            const res = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ username, password })
+            });
+            if (!res.ok) {
+                errorDiv.textContent = res.status === 401 ? 'Identifiants invalides.' : 'Erreur de connexion.';
+                return;
+            }
+            this.closeLoginModal();
+            await this.checkAuth();
+            this.switchMode('rate');
+        } catch (error) {
+            errorDiv.textContent = 'Erreur réseau.';
+        }
+    }
+
+    async logout() {
+        try {
+            await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+        } catch (error) {
+            // Ignore: clear local state regardless.
+        }
+        this.user = null;
+        this.renderUserArea();
+        this.updateAuthUI();
+        this.switchMode('search');
+    }
+
+    // ---- Notation ----
+    populateRateProfiles() {
+        const select = document.getElementById('rateProfile');
+        const profiles = (this.user && this.user.profiles) || [];
+        select.innerHTML = '';
+        if (profiles.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'Aucun profil éditable';
+            select.appendChild(opt);
+            this.rateFoods = [];
+            this.renderRateList();
+            return;
+        }
+        profiles.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.slug;
+            opt.textContent = p.name;
+            select.appendChild(opt);
+        });
+        this.loadRateFoods();
+    }
+
+    async loadRateFoods() {
+        const slug = document.getElementById('rateProfile').value;
+        if (!slug) {
+            this.rateFoods = [];
+            this.renderRateList();
+            return;
+        }
+        try {
+            const res = await fetch(`/api/foods?profile=${encodeURIComponent(slug)}`, { credentials: 'same-origin' });
+            this.rateFoods = res.ok ? await res.json() : [];
+        } catch (error) {
+            this.rateFoods = [];
+        }
+        this.renderRateList();
+    }
+
+    renderRateList() {
+        const container = document.getElementById('rateList');
+        const query = this.removeAccents(document.getElementById('rateSearch').value.toLowerCase());
+        container.innerHTML = '';
+
+        const filtered = this.rateFoods.filter(food =>
+            query === '' ||
+            this.removeAccents(food.name.toLowerCase()).includes(query) ||
+            this.removeAccents(food.category.toLowerCase()).includes(query)
+        );
+
+        if (filtered.length === 0) {
+            const p = document.createElement('p');
+            p.className = 'rate-empty';
+            p.textContent = 'Aucun aliment.';
+            container.appendChild(p);
+            return;
+        }
+
+        filtered.forEach(food => container.appendChild(this.buildRateRow(food)));
+    }
+
+    buildRateRow(food) {
+        const row = document.createElement('div');
+        row.className = 'rate-row';
+
+        const info = document.createElement('div');
+        info.className = 'rate-row-info';
+        const name = document.createElement('span');
+        name.className = 'rate-row-name';
+        name.textContent = food.name; // textContent => pas d'injection HTML
+        const cat = document.createElement('span');
+        cat.className = 'rate-row-category';
+        cat.textContent = food.category;
+        info.appendChild(name);
+        info.appendChild(cat);
+
+        const smileys = document.createElement('div');
+        smileys.className = 'rate-smileys';
+        const current = food.rating === '' ? null : Number(food.rating);
+        for (let n = 0; n <= 5; n++) {
+            const btn = document.createElement('button');
+            btn.className = 'smiley-btn' + (current === n ? ' selected' : '');
+            btn.textContent = emojiMappings[String(n)].emoji;
+            btn.title = emojiMappings[String(n)].humanized;
+            btn.addEventListener('click', () => this.setRating(food, n));
+            smileys.appendChild(btn);
+        }
+        const clear = document.createElement('button');
+        clear.className = 'smiley-btn clear-btn' + (current === null ? ' selected' : '');
+        clear.textContent = '✖';
+        clear.title = 'Effacer la note';
+        clear.addEventListener('click', () => this.setRating(food, null));
+        smileys.appendChild(clear);
+
+        row.appendChild(info);
+        row.appendChild(smileys);
+        return row;
+    }
+
+    async setRating(food, rating) {
+        const slug = document.getElementById('rateProfile').value;
+        if (!slug) return;
+        try {
+            const res = await fetch(`/api/foods/${food.id}/rating`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ profile: slug, rating })
+            });
+            if (!res.ok) {
+                alert(res.status === 403 ? "Vous ne pouvez pas noter ce profil." :
+                    res.status === 401 ? "Session expirée, reconnectez-vous." :
+                    "Erreur lors de l'enregistrement.");
+                return;
+            }
+            food.rating = rating === null ? '' : rating;
+            this.renderRateList();
+        } catch (error) {
+            alert('Erreur réseau.');
+        }
     }
 
     // Fonctions de suggestion

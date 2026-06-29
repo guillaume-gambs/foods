@@ -101,9 +101,10 @@ func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, categories)
 }
 
-// food keeps the legacy foods.json shape so the frontend swap is a one-liner.
-// Rating is an integer 0-5, or the empty string "" when unrated.
+// food keeps the legacy foods.json shape (plus id, needed to target rating
+// writes). Rating is an integer 0-5, or the empty string "" when unrated.
 type food struct {
+	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	Category string `json:"category"`
 	Rating   any    `json:"rating"`
@@ -116,7 +117,7 @@ func (s *Server) handleFoods(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT f.name, c.name, rt.rating
+		SELECT f.id, f.name, c.name, rt.rating
 		FROM foods f
 		JOIN categories c ON c.id = f.category_id
 		LEFT JOIN ratings rt
@@ -133,7 +134,7 @@ func (s *Server) handleFoods(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var f food
 		var rating sql.NullInt64
-		if err := rows.Scan(&f.Name, &f.Category, &rating); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &f.Category, &rating); err != nil {
 			serverError(w, err)
 			return
 		}

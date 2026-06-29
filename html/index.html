@@ -11,12 +11,14 @@
         <div class="header">
             <h1>🍽️ Yum or Yuck</h1>
             <p>Découvrez les goûts alimentaires de Guillaume</p>
+            <div class="user-area" id="userArea"></div>
         </div>
 
         <div class="mode-switcher">
             <button class="mode-btn active" data-mode="search">🔍 Explorer</button>
             <button class="mode-btn" data-mode="game">🎮 Deviner</button>
             <button class="mode-btn" data-mode="suggest">💡 Suggérer</button>
+            <button class="mode-btn mode-auth" data-mode="rate" id="rateModeBtn" style="display: none;">✏️ Noter</button>
         </div>
 
         <!-- Search Panel -->
@@ -85,6 +87,18 @@
             </div>
         </div>
 
+        <!-- Rate Panel (logged-in users only) -->
+        <div class="content-panel" id="rate-panel">
+            <div class="rate-controls">
+                <label class="rate-profile-label">Profil noté :
+                    <select id="rateProfile"></select>
+                </label>
+                <input type="text" class="search-input" id="rateSearch" placeholder="Rechercher un aliment à noter...">
+            </div>
+            <p class="rate-hint">Cliquez sur un smiley pour noter. La note est enregistrée immédiatement.</p>
+            <div id="rateList" class="rate-list"></div>
+        </div>
+
         <!-- Suggest Panel -->
         <div class="content-panel" id="suggest-panel">
             <div class="suggest-container">
@@ -116,6 +130,26 @@
                     <h3>📋 Suggestions récentes</h3>
                     <div id="suggestionsList"></div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Login modal -->
+    <div class="modal-overlay" id="loginModal" style="display: none;">
+        <div class="modal">
+            <h2>🔐 Connexion</h2>
+            <div class="form-group">
+                <label for="loginUsername">Identifiant :</label>
+                <input type="text" id="loginUsername" autocomplete="username">
+            </div>
+            <div class="form-group">
+                <label for="loginPassword">Mot de passe :</label>
+                <input type="password" id="loginPassword" autocomplete="current-password">
+            </div>
+            <div class="modal-error" id="loginError"></div>
+            <div class="modal-actions">
+                <button class="btn-secondary" id="loginCancel">Annuler</button>
+                <button class="suggest-btn" id="loginSubmit">Se connecter</button>
             </div>
         </div>
     </div>

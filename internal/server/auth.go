@@ -126,10 +126,44 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleMe returns the current user along with the profiles they may edit:
+// every profile for an admin, only owned profiles for an editor. The frontend
+// uses this to populate the profile selector in the notation view.
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := s.requireUser(w, r)
 	if u == nil {
 		return
 	}
-	writeJSON(w, u)
+
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if u.Role == "admin" {
+		rows, err = s.db.QueryContext(r.Context(),
+			`SELECT id, name, slug FROM profiles ORDER BY name`)
+	} else {
+		rows, err = s.db.QueryContext(r.Context(),
+			`SELECT id, name, slug FROM profiles WHERE owner_user_id = ? ORDER BY name`, u.ID)
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer rows.Close()
+
+	profiles := []profile{}
+	for rows.Next() {
+		var p profile
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug); err != nil {
+			serverError(w, err)
+			return
+		}
+		profiles = append(profiles, p)
+	}
+
+	writeJSON(w, struct {
+		User
+		Profiles []profile `json:"profiles"`
+	}{User: *u, Profiles: profiles})
 }
