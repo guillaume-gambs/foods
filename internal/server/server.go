@@ -10,13 +10,15 @@ import (
 
 // Server holds the dependencies shared by the HTTP handlers.
 type Server struct {
-	db        *sql.DB
-	staticDir string
+	db           *sql.DB
+	staticDir    string
+	cookieSecure bool
 }
 
-// New builds a Server.
-func New(db *sql.DB, staticDir string) *Server {
-	return &Server{db: db, staticDir: staticDir}
+// New builds a Server. cookieSecure should be true in production (behind the
+// HAProxy TLS terminator) and false for plain-HTTP local runs.
+func New(db *sql.DB, staticDir string, cookieSecure bool) *Server {
+	return &Server{db: db, staticDir: staticDir, cookieSecure: cookieSecure}
 }
 
 // Handler returns the root http.Handler: /api/* routes plus the static frontend.
@@ -26,6 +28,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/profiles", s.handleProfiles)
 	mux.HandleFunc("GET /api/categories", s.handleCategories)
 	mux.HandleFunc("GET /api/foods", s.handleFoods)
+
+	// Auth
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/me", s.handleMe)
+
+	// Ratings (write)
+	mux.HandleFunc("PUT /api/foods/{id}/rating", s.handlePutRating)
+
+	// Admin
+	mux.HandleFunc("POST /api/profiles", s.handleCreateProfile)
+	mux.HandleFunc("POST /api/users", s.handleCreateUser)
+
 	mux.Handle("/", http.FileServer(http.Dir(s.staticDir)))
 	return mux
 }
@@ -137,6 +152,18 @@ func writeJSON(w http.ResponseWriter, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Printf("encode json: %v", err)
 	}
+}
+
+// decodeJSON decodes the request body into v, writing a 400 and returning false
+// on malformed input.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func serverError(w http.ResponseWriter, err error) {
