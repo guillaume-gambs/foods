@@ -179,7 +179,7 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 - [x] Mettre en place le serveur Go et le schéma SQLite ci-dessus
 - [x] Script de migration `foods.json` -> base (catégories, aliments, notes du profil Guillaume)
 - [x] API REST en lecture : `/api/healthz`, `/api/profiles`, `/api/categories`, `/api/foods`
-- [ ] API REST en écriture : `/api/foods/:id/rating` (dépend de l'auth, phase 2)
+- [x] API REST en écriture : `PUT /api/foods/:id/rating` (auth requise, voir phase 2)
 - [x] Adapter le frontend pour consommer l'API au lieu de `foods.json`
 - [x] Dockerfile multi-stage (binaire Go -> Alpine, ~21 Mo) + `docker compose`
       (un service app), base SQLite sur volume monté
@@ -187,14 +187,14 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 
 ### Phase 2 - Authentification et profils
 
-- [ ] Comptes utilisateurs avec hash argon2id
-- [ ] Sessions par cookie HttpOnly + Secure + SameSite
-- [ ] Plusieurs profils, un profil appartenant à un utilisateur
-- [ ] Rôle **editor** : se connecte sur son profil, ne modifie que ses propres notes
-- [ ] Rôle **admin** : crée les profils, valide/rejette les suggestions, ajoute les
-      aliments, et peut *impersonate* un profil
-- [ ] Impersonation tracée : `updated_by` = admin réel, pas le profil impersoné
-- [ ] Connexion / déconnexion dans l'UI
+- [x] Comptes utilisateurs avec hash argon2id
+- [x] Sessions par cookie HttpOnly + SameSite=Strict (Secure via `COOKIE_SECURE` en prod)
+- [x] Plusieurs profils, un profil appartenant à un utilisateur
+- [x] Rôle **editor** : se connecte sur son profil, ne modifie que ses propres notes
+- [x] Rôle **admin** : crée les profils et les utilisateurs, peut *impersonate* un profil
+- [ ] Rôle **admin** : valider/rejeter les suggestions, ajouter les aliments (dépend phase 3)
+- [x] Impersonation tracée : `updated_by` = admin réel, pas le profil impersoné
+- [ ] Connexion / déconnexion dans l'UI (frontend)
 
 ### Phase 3 - Notation et suggestions
 
