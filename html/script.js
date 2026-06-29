@@ -45,15 +45,23 @@ class FoodApp {
 
     async loadFoods() {
         try {
-            const response = await fetch('foods.json');
+            // Backend read API; falls back to the legacy static file if absent.
+            const response = await fetch('/api/foods?profile=guillaume');
+            if (!response.ok) throw new Error(`API ${response.status}`);
             this.foods = await response.json();
         } catch (error) {
-            console.error('Erreur lors du chargement des données:', error);
-            // Fallback avec quelques données de base
-            this.foods = [
-                {"name": "Pomme", "category": "Fruit", "rating": 4},
-                {"name": "Brocoli", "category": "Légume", "rating": 4}
-            ];
+            console.error("Erreur API, repli sur foods.json:", error);
+            // Repli sur le fichier statique encore servi, puis sur un jeu minimal.
+            try {
+                const response = await fetch('foods.json');
+                this.foods = await response.json();
+            } catch (fallbackError) {
+                console.error('Erreur lors du chargement des données:', fallbackError);
+                this.foods = [
+                    {"name": "Pomme", "category": "Fruit", "rating": 4},
+                    {"name": "Brocoli", "category": "Légume", "rating": 4}
+                ];
+            }
         }
     }
 

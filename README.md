@@ -176,11 +176,12 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 
 ### Phase 1 - Fondations (backend + données)
 
-- [ ] Mettre en place le serveur Go et le schéma SQLite ci-dessus
-- [ ] Script de migration `foods.json` -> base (catégories, aliments, notes du profil Guillaume)
-- [ ] API REST : `/api/profiles`, `/api/foods`, `/api/foods/:id/rating`, `/api/categories`
-- [ ] Adapter le frontend pour consommer l'API au lieu de `foods.json`
-- [ ] Dockerfile multi-stage (binaire Go -> image `scratch`/`alpine`) + `docker compose`
+- [x] Mettre en place le serveur Go et le schéma SQLite ci-dessus
+- [x] Script de migration `foods.json` -> base (catégories, aliments, notes du profil Guillaume)
+- [x] API REST en lecture : `/api/healthz`, `/api/profiles`, `/api/categories`, `/api/foods`
+- [ ] API REST en écriture : `/api/foods/:id/rating` (dépend de l'auth, phase 2)
+- [x] Adapter le frontend pour consommer l'API au lieu de `foods.json`
+- [x] Dockerfile multi-stage (binaire Go -> Alpine, ~21 Mo) + `docker compose`
       (un service app), base SQLite sur volume monté
 - [ ] Build et publication multi-arch via `docker buildx` (`linux/amd64` + `linux/arm/v7`)
 

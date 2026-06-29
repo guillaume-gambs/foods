@@ -4,10 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-"Guillaume Gastronomic Gauge" (deployed at foods.gambs.eu) - a single-page static site
-that lets friends and family look up how much Guillaume likes a given food, on a 0-5
-rating scale. There is no build step, no framework, and no backend: just HTML, CSS,
-vanilla JS, and a JSON data file served by nginx.
+"Guillaume Gastronomic Gauge" - lets friends and family look up how much Guillaume likes a
+given food, on a 0-5 rating scale.
+
+**Mid-migration** from a static GitHub Pages site to a self-hosted Go + SQLite server (see
+the roadmap in [README.md](README.md)). The frontend stays vanilla JS; it now reads
+`/api/foods` instead of `foods.json` (with a fallback to the static file). The legacy
+`foods.json` is the seed source, no longer the runtime source of truth.
 
 UI text is in French. Per repo convention, code and documentation are written in English;
 user-facing strings stay French.
@@ -15,35 +18,61 @@ user-facing strings stay French.
 ## Commands
 
 ```bash
-# Build the image
-docker build -t foods-like:v1 .
+# Run the full stack locally (build + run, port 8090 by default; 8080 is often taken)
+docker compose up -d --build
+curl localhost:8090/api/healthz
 
-# Run locally on http://localhost/
-docker rm -f test-foods-like ; docker run -d -p 80:80 -v ./html:/usr/share/nginx/html/ --name test-foods-like foods-like:v1
+# Run the server directly without Docker (Go 1.26+)
+go build ./... && go vet ./...
+go run ./cmd/server            # serves on :8080, db at ./data/aliment.db
+
+# Tear down (keep data) / wipe the SQLite volume
+docker compose down
+docker compose down -v
 ```
 
-The `-v ./html:...` volume mount means edits to files in `html/` are reflected on refresh
-without rebuilding the image. There are no tests, linters, or package manager.
+Env vars (see [cmd/server/main.go](cmd/server/main.go)): `ADDR`, `DB_PATH`, `STATIC_DIR`,
+`FOODS_JSON`, and `HOST_PORT` for compose. There are no Go tests yet.
 
 ## Deployment
 
-Push to `master` triggers `.github/workflows/main.yaml`, which publishes the contents of
-`html/` to the `gh-pages` branch via `peaceiris/actions-gh-pages` (CNAME `foods.gambs.eu`).
-The `html/` directory IS the deployed artifact - anything outside it is not served.
+Target: Docker, both local and on a Raspberry Pi 2 (ARMv7), behind the Pi's existing
+HAProxy (TLS termination). Multi-arch image via `docker buildx` is still TODO. The SQLite
+DB lives on a mounted volume (`/data`), never in the container layer.
+
+The old GitHub Pages flow ([.github/workflows/main.yaml](.github/workflows/main.yaml),
+publishing `html/` to `gh-pages`) predates this migration and will be retired.
 
 ## Architecture
 
-Everything live runs from `html/`:
+### Backend (Go)
 
-- `foods.json` - the data source. Array of `{name, category, rating}`. `rating` is an
-  integer `0`-`5`, or an empty string `""` for unrated foods. This empty-string sentinel
-  is load-bearing: it has its own emoji mapping, sorts first in filters, and is excluded
-  from the guessing game. Preserve it when editing.
-- `script.js` - a single `FoodApp` class instantiated on `DOMContentLoaded`. It owns all
-  three modes via one shared `this.foods` array loaded from `foods.json`.
-- `index.html` - all three modes coexist as `.content-panel` divs; `switchMode()` toggles
-  the `active` class. Wiring is by element `id`, so renaming an id in the HTML requires
-  the matching `getElementById` update in `script.js`.
+- [cmd/server/main.go](cmd/server/main.go) - entry point: opens the DB, seeds on first run, serves.
+- [internal/db/](internal/db/) - opens SQLite (pragmas via DSN: WAL, foreign_keys, busy_timeout)
+  and applies the embedded [schema.sql](internal/db/schema.sql) idempotently.
+- [internal/seed/seed.go](internal/seed/seed.go) - one-time migration of `foods.json` into the
+  DB when the `foods` table is empty. Food names are globally **unique**; the 7 legacy foods
+  filed under two categories are deduped (first occurrence wins, dropped ones logged).
+- [internal/server/server.go](internal/server/server.go) - read API + static file server.
+  `/api/foods` returns the legacy `{name, category, rating}` shape (rating is an int or `""`)
+  so the frontend swap stays trivial. **Not rated = no row in `ratings`** (the old `rating: ""`
+  sentinel is gone server-side; it only survives in the JSON the API emits for compatibility).
+
+Key schema idea: separate **`users`** (accounts that authenticate) from **`profiles`** (taste
+subjects; Guillaume is one). Ratings are per `(profile, food)`; the food catalog is global.
+
+### Frontend (`html/`, unchanged structure)
+
+A single `FoodApp` class instantiated on `DOMContentLoaded`. Three modes coexist as
+`.content-panel` divs; `switchMode()` toggles the `active` class. Wiring is by element `id`.
+
+Frontend details:
+
+- `script.js` loads one shared `this.foods` array from `/api/foods`. Renaming an element
+  `id` in `index.html` requires the matching `getElementById` update in `script.js`.
+- `rating` in the array is an integer `0`-`5` or the empty string `""` (unrated). This
+  empty-string sentinel is still load-bearing **client-side**: it has its own emoji mapping,
+  sorts first in filters, and is excluded from the game. Server-side, unrated = no `ratings` row.
 - `styles.css` - rating colors keyed by class `rating-0` .. `rating-5` and `rating-empty`,
   applied per-row in `displayFoods()`.
 
