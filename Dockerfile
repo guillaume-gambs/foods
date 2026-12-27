@@ -9,7 +9,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
 # Runtime stage: small Alpine image, non-root, with a writable /data volume.
-FROM alpine:3.21
+FROM alpine:3.24
 RUN apk add --no-cache wget \
     && adduser -D -u 10001 app \
     && mkdir -p /data && chown app /data

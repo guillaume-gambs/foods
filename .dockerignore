@@ -6,3 +6,5 @@ public/
 LICENSE
 /server
 /bin/
+.env
+.env.*

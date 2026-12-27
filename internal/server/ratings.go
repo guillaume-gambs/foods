@@ -1,23 +1,23 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 )
 
-// handlePutRating sets (or clears) the rating of a food for a profile.
-//
-// Authorization:
-//   - editor: may only edit the profile they own.
-//   - admin: may edit any profile (impersonation).
-//
-// In all cases updated_by records the *real* acting user, so an admin acting on
-// behalf of a profile is traceable. A null rating clears the rating (unrated).
+// handlePutRating sets the rating of a food, or clears it when null. Only the
+// owner of the profile may do it, or an admin impersonating them, whose own id is
+// then recorded as author.
 func (s *Server) handlePutRating(w http.ResponseWriter, r *http.Request) {
 	u := s.requireUser(w, r)
 	if u == nil {
+		return
+	}
+
+	if !s.allow(w, r, s.ratingLimit, userKey("rating", u)) {
 		return
 	}
 
@@ -43,22 +43,8 @@ func (s *Server) handlePutRating(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var profileID int64
-	var ownerID sql.NullInt64
-	err = s.db.QueryRowContext(r.Context(),
-		`SELECT id, owner_user_id FROM profiles WHERE slug = ?`,
-		body.Profile).Scan(&profileID, &ownerID)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "profile not found", http.StatusNotFound)
-		return
-	}
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-
-	if u.Role != "admin" && (!ownerID.Valid || ownerID.Int64 != u.ID) {
-		http.Error(w, "you can only edit your own profile", http.StatusForbidden)
+	profileID, ok := s.ownedProfile(w, r, u, body.Profile)
+	if !ok {
 		return
 	}
 
@@ -72,27 +58,108 @@ func (s *Server) handlePutRating(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Rating == nil {
-		if _, err := s.db.ExecContext(r.Context(),
-			`DELETE FROM ratings WHERE profile_id = ? AND food_id = ?`,
-			profileID, foodID); err != nil {
-			serverError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-
-	if _, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO ratings (profile_id, food_id, rating, updated_by)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(profile_id, food_id) DO UPDATE SET
-			rating     = excluded.rating,
-			updated_at = datetime('now'),
-			updated_by = excluded.updated_by`,
-		profileID, foodID, *body.Rating, u.ID); err != nil {
+	if err := s.saveRating(r.Context(), profileID, foodID, u.realID, body.Rating); err != nil {
 		serverError(w, err)
 		return
 	}
+	if body.Rating == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	writeJSON(w, map[string]any{"profile": body.Profile, "food_id": foodID, "rating": *body.Rating})
+}
+
+// ownedProfile returns the id of one of the user's profiles. The answer is the
+// same 404 for somebody else's profile and for an unknown one.
+func (s *Server) ownedProfile(w http.ResponseWriter, r *http.Request, u *User, slug string) (id int64, ok bool) {
+	err := s.db.QueryRowContext(r.Context(),
+		`SELECT id FROM profiles WHERE slug = ? AND owner_user_id = ?`, slug, u.ID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "profile not found", http.StatusNotFound)
+		return 0, false
+	}
+	if err != nil {
+		serverError(w, err)
+		return 0, false
+	}
+	return id, true
+}
+
+// saveRating writes the rating and its history entry atomically. Saving the
+// current value again is a no-op, so the history only holds real changes.
+func (s *Server) saveRating(ctx context.Context, profileID, foodID, userID int64, rating *int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var old *int
+	err = tx.QueryRowContext(ctx,
+		`SELECT rating FROM ratings WHERE profile_id = ? AND food_id = ?`,
+		profileID, foodID).Scan(&old)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if (old == nil && rating == nil) || (old != nil && rating != nil && *old == *rating) {
+		return nil
+	}
+
+	if rating == nil {
+		_, err = tx.ExecContext(ctx,
+			`DELETE FROM ratings WHERE profile_id = ? AND food_id = ?`, profileID, foodID)
+	} else {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO ratings (profile_id, food_id, rating, updated_by)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(profile_id, food_id) DO UPDATE SET
+				rating     = excluded.rating,
+				updated_at = datetime('now'),
+				updated_by = excluded.updated_by`,
+			profileID, foodID, *rating, userID)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO rating_history (profile_id, food_id, old_rating, new_rating, changed_by)
+		VALUES (?, ?, ?, ?, ?)`, profileID, foodID, old, rating, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type ratingChange struct {
+	Food      string `json:"food"`
+	Old       *int   `json:"old"`
+	New       *int   `json:"new"`
+	ChangedAt string `json:"changed_at"`
+	ChangedBy string `json:"changed_by"`
+}
+
+// handleHistory lists the latest rating changes of a profile, newest first, to
+// its owner only.
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	u := s.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	profileID, ok := s.ownedProfile(w, r, u, r.PathValue("slug"))
+	if !ok {
+		return
+	}
+	changes, err := queryAll(r.Context(), s.db, func(v *ratingChange) []any {
+		return []any{&v.Food, &v.Old, &v.New, &v.ChangedAt, &v.ChangedBy}
+	}, `
+		SELECT f.name, h.old_rating, h.new_rating, h.changed_at, COALESCE(u.username, '')
+		FROM rating_history h
+		JOIN foods f ON f.id = h.food_id
+		LEFT JOIN users u ON u.id = h.changed_by
+		WHERE h.profile_id = ?
+		ORDER BY h.id DESC LIMIT 200`, profileID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, changes)
 }

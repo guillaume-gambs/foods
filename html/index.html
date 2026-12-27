@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Yum or Yuck: Guillaume's Food Radar</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+    <div class="impersonation" id="impersonation" role="status" hidden></div>
     <div class="container">
         <div class="header">
             <h1>🍽️ Yum or Yuck</h1>
@@ -15,15 +17,18 @@
         </div>
 
         <div class="mode-switcher">
-            <button class="mode-btn active" data-mode="search">🔍 Explorer</button>
-            <button class="mode-btn" data-mode="game">🎮 Deviner</button>
-            <button class="mode-btn" data-mode="suggest">💡 Suggérer</button>
-            <button class="mode-btn mode-auth" data-mode="rate" id="rateModeBtn" style="display: none;">✏️ Noter</button>
+            <button class="mode-btn mode-visitor active" data-mode="search">🔍 Explorer</button>
+            <button class="mode-btn mode-visitor" data-mode="game">🎮 Deviner</button>
+            <button class="mode-btn mode-visitor" data-mode="compare">⚖️ Comparer</button>
+            <button class="mode-btn mode-rater" data-mode="family" id="familyModeBtn" hidden>👥 Famille et amis</button>
+            <button class="mode-btn mode-rater" data-mode="rate" hidden>✏️ Noter</button>
+            <button class="mode-btn mode-visitor" data-mode="suggest">💡 Suggérer</button>
+            <button class="mode-btn mode-admin" data-mode="admin" id="adminModeBtn" hidden>🛡️ Admin</button>
         </div>
 
         <!-- Search Panel -->
         <div class="content-panel active" id="search-panel">
-            <input type="text" class="search-input" id="searchInput" placeholder="Rechercher un aliment...">
+            <input type="text" class="search-input" id="searchInput" aria-label="Rechercher un aliment" placeholder="Rechercher un aliment...">
 
             <div class="filters">
                 <div class="filter-group">
@@ -71,8 +76,12 @@
                     </div>
                 </div>
 
+                <label class="rate-profile-label" id="gamePlayerBox">Deviner les goûts de :
+                    <select id="gamePlayer"></select>
+                </label>
+
                 <div class="game-card" id="gameCard">
-                    <div class="food-name" id="currentFood">Cliquez sur "Nouvelle question" pour commencer</div>
+                    <div class="food-name" id="currentFood">Chargement...</div>
                     <div class="food-category" id="currentCategory"></div>
 
                     <div class="choice-buttons" id="choiceButtons" style="display: none;">
@@ -84,6 +93,8 @@
 
                     <button class="next-btn" id="nextBtn">Nouvelle question</button>
                 </div>
+                <p class="rate-hint">Glissez la carte ou utilisez les flèches : ⬅️ n'aime pas, ➡️ aime. Le même geste passe à la question suivante.</p>
+                <div id="gameRecords" class="game-records" hidden></div>
             </div>
         </div>
 
@@ -93,10 +104,239 @@
                 <label class="rate-profile-label">Profil noté :
                     <select id="rateProfile"></select>
                 </label>
-                <input type="text" class="search-input" id="rateSearch" placeholder="Rechercher un aliment à noter...">
+                <div class="filter-tags">
+                    <button class="tag rate-view-btn" data-view="quick">⚡ Rapide</button>
+                    <button class="tag rate-view-btn" data-view="list">📋 Liste</button>
+                    <button class="tag rate-view-btn" data-view="history">🕘 Historique</button>
+                </div>
             </div>
-            <p class="rate-hint">Cliquez sur un smiley pour noter. La note est enregistrée immédiatement.</p>
-            <div id="rateList" class="rate-list"></div>
+
+            <div id="rate-quick" class="quick" hidden>
+                <div class="quick-progress"><div id="quickBar"></div></div>
+                <p class="rate-hint" id="quickProgress"></p>
+                <div class="game-card quick-card" id="quickCard">
+                    <div class="food-name" id="quickName"></div>
+                    <div class="food-category" id="quickCategory"></div>
+                </div>
+                <div id="quickControls">
+                    <div class="quick-buttons" id="quickButtons"></div>
+                    <button class="btn-secondary" id="quickSkip">Je ne connais pas / passer</button>
+                    <p class="rate-hint">Glissez la carte ou utilisez les flèches : ⬅️ je n'aime pas, ➡️ j'aime, ⬆️ mon favori, ⬇️ passer. Au clavier, 0 à 5 donne la note exacte.</p>
+                </div>
+                <button class="btn-secondary" id="quickUndo">↩️ Annuler la dernière</button>
+            </div>
+
+            <div id="rate-list">
+                <input type="text" class="search-input" id="rateSearch" aria-label="Rechercher un aliment à noter" placeholder="Rechercher un aliment à noter...">
+                <p class="rate-hint">Cliquez sur un smiley pour noter. La note est enregistrée immédiatement.</p>
+                <div id="rateList" class="rate-list"></div>
+            </div>
+
+            <div id="rate-history" hidden></div>
+        </div>
+
+        <!-- Compare Panel -->
+        <div class="content-panel" id="compare-panel">
+            <h2 class="panel-title">⚖️ Comparer deux personnes</h2>
+            <div class="compare-selects">
+                <select id="compareA" aria-label="Première personne"></select>
+                <span>et</span>
+                <select id="compareB" aria-label="Deuxième personne"></select>
+            </div>
+            <div id="compareResult"></div>
+        </div>
+
+        <!-- Family Panel (logged-in users only) -->
+        <div class="content-panel" id="family-panel">
+            <h2 class="panel-title">👨‍👩‍👧 Mes familles</h2>
+            <div id="familyList"></div>
+            <form class="inline-form" id="familyForm">
+                <input type="text" id="familyName" maxlength="40" placeholder="Nom de la nouvelle famille" aria-label="Nom de la nouvelle famille" required>
+                <button type="submit" class="small-btn primary">Créer une famille</button>
+            </form>
+            <div class="modal-error" id="familyError" role="alert"></div>
+            <div id="familyResult" class="family-result"></div>
+
+            <h2 class="panel-title">🤝 Mes amis</h2>
+            <div id="friendList"></div>
+            <form class="inline-form" id="friendForm">
+                <input type="text" id="friendUsername" maxlength="30" placeholder="Identifiant de la personne" aria-label="Identifiant de la personne" autocapitalize="none" required>
+                <button type="submit" class="small-btn primary">Demander en ami</button>
+            </form>
+            <div class="modal-error" id="friendError" role="alert"></div>
+        </div>
+
+        <!-- Admin Panel -->
+        <div class="content-panel" id="admin-panel">
+            <div class="filter-tags admin-tabs">
+                <button class="tag admin-view-btn" data-view="requests" id="adminRequestsTab">📥 Demandes</button>
+                <button class="tag admin-view-btn" data-view="suggestions" id="adminSuggestionsTab">💡 Suggestions</button>
+                <button class="tag admin-view-btn" data-view="foods">🍽️ Ajouter un aliment</button>
+                <button class="tag admin-view-btn" data-view="users">👥 Comptes</button>
+                <button class="tag admin-view-btn" data-view="history">🕘 Demandes traitées</button>
+                <button class="tag admin-view-btn" data-view="logs">📜 Journal</button>
+            </div>
+            <div class="admin-view" id="admin-requests"><div id="adminRegistrations"></div><div id="adminHeads"></div></div>
+            <div class="admin-view" id="admin-suggestions" hidden><div id="adminSuggestions"></div></div>
+            <div class="admin-view" id="admin-foods" hidden>
+                <form class="suggest-form family-form" id="foodForm">
+                    <div class="form-group">
+                        <label for="foodName">Nom de l'aliment :</label>
+                        <input type="text" id="foodName" maxlength="80" autocomplete="off" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="foodCategory">Catégorie (existante ou nouvelle) :</label>
+                        <input type="text" id="foodCategory" list="foodCategories" maxlength="40" autocomplete="off" required>
+                        <datalist id="foodCategories"></datalist>
+                    </div>
+                    <div class="modal-error settings-saved" id="foodSaved" role="status"></div>
+                    <button type="submit" class="suggest-btn">Ajouter au catalogue</button>
+                </form>
+            </div>
+            <div class="admin-view" id="admin-users" hidden><div id="adminUsers"></div></div>
+            <div class="admin-view" id="admin-history" hidden><div id="adminHistory"></div></div>
+
+            <!-- Server log, inspired by the one of Gokapi -->
+            <div class="admin-view" id="admin-logs" hidden>
+                <div class="game-stats" id="logStatus"></div>
+                <div class="log-controls">
+                    <select id="logCategory" aria-label="Filtrer par type"><option value="">Tous les types</option></select>
+                    <input type="search" id="logSearch" aria-label="Rechercher dans le journal" placeholder="Rechercher un nom, une IP...">
+                    <select id="logAge" aria-label="Effacer le journal">
+                        <option value="">Effacer...</option>
+                        <option value="30">Plus de 30 jours</option>
+                        <option value="14">Plus de 14 jours</option>
+                        <option value="7">Plus de 7 jours</option>
+                        <option value="2">Plus de 2 jours</option>
+                        <option value="0">Tout le journal</option>
+                    </select>
+                    <button class="small-btn danger" id="logDelete">Effacer</button>
+                </div>
+                <div class="log-viewer" id="logViewer" tabindex="0" role="region" aria-label="Journal du serveur"></div>
+                <div class="row-actions centered"><button class="small-btn" id="logMore" hidden>Charger plus ancien</button></div>
+                <p class="rate-hint">Actualisé toutes les 10 secondes. Les entrées de plus de 90 jours sont effacées automatiquement.</p>
+            </div>
+        </div>
+
+        <!-- Guide Panel -->
+        <div class="content-panel guide" id="guide-panel">
+            <h2 class="panel-title">📖 Guide</h2>
+
+            <h3>Sans compte</h3>
+            <ul>
+                <li><strong>🔍 Explorer</strong> : cherchez un aliment pour savoir si Guillaume l'aime. Les catégories et les évaluations se combinent.</li>
+                <li><strong>🎮 Deviner</strong> : pariez sur les goûts de quelqu'un, à choisir dans la liste. Glissez la carte ou utilisez les flèches : ⬅️ n'aime pas, ➡️ aime.</li>
+                <li><strong>⚖️ Comparer</strong> : choisissez deux personnes pour voir leur pourcentage de goûts communs et leurs désaccords.</li>
+                <li>Sans compte, vous ne voyez que les listes publiques.</li>
+            </ul>
+
+            <h3>Créer un compte</h3>
+            <ol>
+                <li>Cliquez sur <strong>✨ Créer un compte</strong> et remplissez le formulaire.</li>
+                <li>Prévenez un administrateur : il doit approuver la demande.</li>
+                <li>Connectez-vous. La notation rapide s'ouvre toute seule la première fois.</li>
+            </ol>
+
+            <h3>Noter ses aliments</h3>
+            <ul>
+                <li><strong>⚡ Rapide</strong> : une carte par aliment. ⬅️ je n'aime pas, ➡️ j'aime, ⬆️ mon favori, ⬇️ passer.</li>
+                <li>Pour être plus précis, cliquez sur un smiley ou tapez un chiffre de 0 (je déteste) à 5 (mon favori).</li>
+                <li><strong>📋 Liste</strong> : retrouvez un aliment, changez sa note ou effacez-la avec ✖.</li>
+                <li><strong>🕘 Historique</strong> : tous vos changements de note.</li>
+            </ul>
+
+            <h3>Avec les autres</h3>
+            <ul>
+                <li><strong>Votre liste est privée</strong> : seuls votre famille et vos amis la voient. Vous pouvez la rendre publique dans <strong>⚙️ Paramètres</strong>.</li>
+                <li><strong>👥 Famille</strong> : une famille montre ce que tout le monde aime et ce qu'il vaut mieux éviter. On peut faire partie de plusieurs familles.</li>
+                <li>Le <strong>👑 chef de famille</strong> invite et retire des personnes, nomme d'autres chefs, renomme ou supprime la famille. Un <strong>membre</strong> consulte les goûts et peut quitter la famille.</li>
+                <li>Si le chef a disparu (compte supprimé, suspendu ou inutilisé depuis 30 jours), un membre peut proposer un nouveau chef. Un administrateur décide.</li>
+                <li><strong>🏆 Records</strong> : dans 🎮 Deviner, vous voyez les meilleures séries de votre famille et de vos amis, et ils voient les vôtres.</li>
+                <li><strong>👥 Amis</strong> : envoyez une demande avec l'identifiant de la personne.</li>
+                <li>Une invitation doit être acceptée avant que les listes soient partagées. Le nombre à côté de l'onglet indique celles qui vous attendent.</li>
+                <li><strong>💡 Suggérer</strong> : proposez un aliment manquant. Un administrateur l'accepte ou le refuse.</li>
+                <li>Chaque page a sa propre adresse : copiez-la pour la partager.</li>
+            </ul>
+
+            <h3>Paramètres</h3>
+            <ul>
+                <li>Votre adresse email sert à vous connecter, au choix avec votre identifiant. Seuls vous et les administrateurs la voient.</li>
+                <li>Vous pouvez changer votre mot de passe et télécharger vos données, une fois par jour.</li>
+                <li>Mot de passe oublié ? Demandez à un administrateur : il vous donnera un mot de passe temporaire, à changer aussitôt.</li>
+                <li>Votre historique n'est visible que par vous, et par un administrateur qui prend votre place (voir Sécurité).</li>
+                <li>Par sécurité, les connexions, les demandes, les suggestions et les actions sur les comptes et les familles sont enregistrées avec l'adresse IP pendant 90 jours. Les notes et les amis ne le sont pas.</li>
+            </ul>
+
+            <h3>🔒 Sécurité</h3>
+            <ul>
+                <li><strong>Mots de passe</strong> : ils ne sont pas enregistrés. Le site n'en garde qu'une empreinte (hachage argon2id, avec un sel différent par compte), qui sert à vérifier votre mot de passe sans permettre de le relire. Personne ne peut vous le redonner, pas même un administrateur.</li>
+                <li><strong>Connexion</strong> : votre navigateur reçoit un jeton aléatoire, valable 30 jours au plus. Le site n'en garde aussi qu'une empreinte. Changer de mot de passe déconnecte vos autres appareils.</li>
+                <li><strong>Essais limités</strong> : 5 connexions ratées par quart d'heure, par compte et par adresse IP.</li>
+                <li><strong>Administrateurs</strong> : pour vous aider, un administrateur peut afficher le site à votre place pendant 30 minutes, listes privées comprises. Il ne peut changer ni votre mot de passe, ni votre email, ni la visibilité de votre liste, ni répondre à vos invitations. Chaque accès est inscrit au journal, et une note qu'il modifie porte son nom dans votre historique.</li>
+                <li><strong>Ce qui n'est pas chiffré</strong> : vos notes, votre prénom et votre email sont lisibles par la personne qui héberge le site.</li>
+                <li>Choisissez un mot de passe que vous n'utilisez nulle part ailleurs.</li>
+            </ul>
+
+            <div class="mode-admin" hidden>
+                <h3>Pour les administrateurs</h3>
+                <ul id="adminGuide"></ul>
+            </div>
+        </div>
+
+        <!-- Account Panel (logged-in users only) -->
+        <div class="content-panel" id="account-panel">
+            <h2 class="panel-title">⚙️ Paramètres</h2>
+            <form class="suggest-form family-form" id="settingsForm">
+                <h3>Mon profil</h3>
+                <div class="form-group">
+                    <label for="settingsName">Prénom affiché :</label>
+                    <input type="text" id="settingsName" maxlength="40" required>
+                </div>
+                <fieldset class="visibility">
+                    <legend>Qui peut voir mes notes ?</legend>
+                    <label><input type="radio" name="visibility" id="listPrivate"> 🔒 <strong>Privée</strong> : seulement ma famille et mes amis</label>
+                    <label><input type="radio" name="visibility" id="listPublic"> 🌍 <strong>Publique</strong> : tout le monde, même sans compte</label>
+                </fieldset>
+                <div class="modal-error settings-saved" id="settingsSaved" role="status"></div>
+                <button type="submit" class="suggest-btn">Enregistrer</button>
+            </form>
+            <div class="suggest-form family-form" id="exportBox">
+                <h3>Exporter mes données</h3>
+                <p class="rate-hint">Un fichier ZIP avec vos notes pour Excel (CSV) et toutes vos données, historique compris (JSON). Un export par jour.</p>
+                <div class="modal-error" id="exportError" role="alert"></div>
+                <button type="button" class="suggest-btn" id="exportBtn">📦 Télécharger mes données</button>
+            </div>
+            <form class="suggest-form family-form" id="emailForm">
+                <h3>Mon adresse email</h3>
+                <p class="rate-hint">Elle sert à vous connecter, comme votre identifiant. Seuls les administrateurs la voient.</p>
+                <div class="form-group">
+                    <label for="settingsEmail">Adresse email :</label>
+                    <input type="email" id="settingsEmail" autocomplete="email" maxlength="254" required>
+                </div>
+                <div class="form-group">
+                    <label for="emailPassword">Mot de passe actuel :</label>
+                    <input type="password" id="emailPassword" autocomplete="current-password" required>
+                </div>
+                <div class="modal-error settings-saved" id="emailSaved" role="status"></div>
+                <button type="submit" class="suggest-btn">Enregistrer l'adresse</button>
+            </form>
+            <form class="suggest-form family-form" id="passwordForm">
+                <h3>Changer mon mot de passe</h3>
+                <div class="form-group">
+                    <label for="passwordCurrent">Mot de passe actuel :</label>
+                    <input type="password" id="passwordCurrent" autocomplete="current-password" required>
+                </div>
+                <div class="form-group">
+                    <label for="passwordNew">Nouveau mot de passe (8 caractères minimum) :</label>
+                    <input type="password" id="passwordNew" autocomplete="new-password" minlength="8" required>
+                </div>
+                <div class="form-group">
+                    <label for="passwordConfirm">Confirmer le nouveau mot de passe :</label>
+                    <input type="password" id="passwordConfirm" autocomplete="new-password" required>
+                </div>
+                <div class="modal-error" id="passwordError" role="alert"></div>
+                <button type="submit" class="suggest-btn">Changer le mot de passe</button>
+            </form>
         </div>
 
         <!-- Suggest Panel -->
@@ -105,10 +345,19 @@
                 <h2>💡 Suggérer un nouvel aliment</h2>
                 <p>Vous connaissez un aliment qui n'est pas dans la liste ? Suggérez-le !</p>
 
-                <div class="suggest-form">
+                <div class="suggest-form" id="suggestLogin">
+                    <p>Il faut être connecté pour suggérer un aliment.</p>
+                    <div class="row-actions centered">
+                        <button class="small-btn primary" data-open-modal="loginModal">Se connecter</button>
+                        <button class="small-btn" data-open-modal="registerModal">Créer un compte</button>
+                    </div>
+                </div>
+
+                <div id="suggestContent" hidden>
+                <form class="suggest-form" id="suggestForm">
                     <div class="form-group">
                         <label for="suggestName">Nom de l'aliment :</label>
-                        <input type="text" id="suggestName" placeholder="Ex: Mangoustan, Durian..." required>
+                        <input type="text" id="suggestName" maxlength="80" placeholder="Ex: Mangoustan, Durian..." required>
                     </div>
 
                     <div class="form-group">
@@ -120,40 +369,139 @@
 
                     <div class="form-group">
                         <label for="suggestDescription">Description (optionnel) :</label>
-                        <textarea id="suggestDescription" placeholder="Décrivez brièvement cet aliment..."></textarea>
+                        <textarea id="suggestDescription" maxlength="500" placeholder="Décrivez brièvement cet aliment..."></textarea>
                     </div>
 
-                    <button class="suggest-btn" id="suggestBtn">📤 Envoyer la suggestion</button>
-                </div>
+                    <button type="submit" class="suggest-btn" id="suggestBtn">📤 Envoyer la suggestion</button>
+                </form>
 
                 <div class="suggestions-list">
-                    <h3>📋 Suggestions récentes</h3>
+                    <h3>📋 Mes suggestions</h3>
                     <div id="suggestionsList"></div>
+                </div>
                 </div>
             </div>
         </div>
+
+        <footer class="footer">
+            <button class="btn-link" data-mode="guide">📖 Guide</button>
+        </footer>
     </div>
 
     <!-- Login modal -->
-    <div class="modal-overlay" id="loginModal" style="display: none;">
-        <div class="modal">
-            <h2>🔐 Connexion</h2>
+    <dialog class="modal" id="loginModal" aria-labelledby="loginModalTitle">
+        <form id="loginForm">
+            <h2 id="loginModalTitle">🔐 Connexion</h2>
             <div class="form-group">
-                <label for="loginUsername">Identifiant :</label>
-                <input type="text" id="loginUsername" autocomplete="username">
+                <label for="loginUsername">Identifiant ou email :</label>
+                <input type="text" id="loginUsername" autocomplete="username" autocapitalize="none" required>
             </div>
             <div class="form-group">
                 <label for="loginPassword">Mot de passe :</label>
-                <input type="password" id="loginPassword" autocomplete="current-password">
+                <input type="password" id="loginPassword" autocomplete="current-password" required>
             </div>
-            <div class="modal-error" id="loginError"></div>
+            <div class="modal-error" id="loginError" role="alert"></div>
             <div class="modal-actions">
-                <button class="btn-secondary" id="loginCancel">Annuler</button>
-                <button class="suggest-btn" id="loginSubmit">Se connecter</button>
+                <button type="button" class="btn-secondary" data-close-modal>Annuler</button>
+                <button type="submit" class="suggest-btn">Se connecter</button>
             </div>
-        </div>
-    </div>
+        </form>
+    </dialog>
 
+    <!-- Account request modal -->
+    <dialog class="modal" id="registerModal" aria-labelledby="registerModalTitle">
+        <form id="registerForm">
+            <h2 id="registerModalTitle">✨ Créer un compte</h2>
+            <p class="rate-hint">Un administrateur doit approuver votre demande avant la première connexion.</p>
+            <div class="form-group">
+                <label for="registerName">Prénom affiché :</label>
+                <input type="text" id="registerName" autocomplete="given-name" maxlength="40" required>
+            </div>
+            <div class="form-group">
+                <label for="registerEmail">Adresse email (visible par les administrateurs seulement) :</label>
+                <input type="email" id="registerEmail" autocomplete="email" maxlength="254" required>
+            </div>
+            <div class="form-group">
+                <label for="registerUsername">Identifiant (pour que vos proches vous ajoutent) :</label>
+                <input type="text" id="registerUsername" autocomplete="username" autocapitalize="none" minlength="3" maxlength="30" required>
+            </div>
+            <div class="form-group">
+                <label for="registerPassword">Mot de passe (8 caractères minimum) :</label>
+                <input type="password" id="registerPassword" autocomplete="new-password" minlength="8" required>
+            </div>
+            <div class="form-group">
+                <label for="registerConfirm">Confirmer le mot de passe :</label>
+                <input type="password" id="registerConfirm" autocomplete="new-password" required>
+            </div>
+            <div class="modal-error" id="registerError" role="alert"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" data-close-modal>Annuler</button>
+                <button type="submit" class="suggest-btn">Envoyer la demande</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Session ended, account changed in another tab, or server unavailable -->
+    <dialog class="modal" id="reloadModal" aria-labelledby="reloadTitle">
+        <h2 id="reloadTitle"></h2>
+        <p class="rate-hint" id="reloadText"></p>
+        <div class="modal-actions">
+            <button type="button" class="suggest-btn" id="reloadBtn">Recharger la page</button>
+        </div>
+    </dialog>
+
+    <!-- Password asked again before a sensitive admin action -->
+    <dialog class="modal" id="confirmModal" aria-labelledby="confirmTitle">
+        <form id="confirmForm">
+            <h2 id="confirmTitle"></h2>
+            <p class="rate-hint" id="confirmHint"></p>
+            <div class="form-group">
+                <label for="confirmPassword">Votre mot de passe :</label>
+                <input type="password" id="confirmPassword" autocomplete="current-password" required>
+            </div>
+            <div class="modal-error" id="confirmError" role="alert"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" data-close-modal>Annuler</button>
+                <button type="submit" class="suggest-btn">Confirmer</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Temporary password, shown once to the admin -->
+    <dialog class="modal" id="tempPasswordModal" aria-labelledby="tempPasswordTitle">
+        <h2 id="tempPasswordTitle">🔑 Mot de passe temporaire</h2>
+        <p class="rate-hint">Transmettez-le à <strong id="tempPasswordUser"></strong>, qui devra le changer dans « Paramètres ». Il ne sera plus affiché ensuite.</p>
+        <div class="copy-row">
+            <input type="text" id="tempPassword" aria-label="Mot de passe temporaire" readonly>
+            <button type="button" class="small-btn primary" id="copyPassword">📋 Copier</button>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn-secondary" data-close-modal>Fermer</button>
+        </div>
+    </dialog>
+
+    <div id="toasts" aria-live="polite"></div>
+
+    <dialog class="modal" id="promptModal" aria-labelledby="promptTitle">
+        <form id="promptForm">
+            <h2 id="promptTitle"></h2>
+            <div class="form-group">
+                <input type="text" id="promptInput" aria-labelledby="promptTitle" required maxlength="40">
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" data-close-modal>Annuler</button>
+                <button type="submit" class="suggest-btn">Valider</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="ui.js"></script>
     <script src="script.js"></script>
+    <script src="game.js"></script>
+    <script src="rating.js"></script>
+    <script src="social.js"></script>
+    <script src="account.js"></script>
+    <script src="logs.js"></script>
+    <script src="router.js"></script>
 </body>
 </html>

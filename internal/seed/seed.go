@@ -4,15 +4,21 @@ package seed
 
 import (
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"strconv"
 	"strings"
 )
 
-const guillaumeSlug = "guillaume"
+// GuillaumeSlug identifies the profile the legacy ratings belong to.
+const GuillaumeSlug = "guillaume"
+
+// foodsJSON is embedded rather than put next to the page: it holds ratings.
+//
+//go:embed foods.json
+var foodsJSON []byte
 
 // rawFood mirrors a legacy foods.json entry. Rating is either an integer 0-5
 // or the empty string "" for unrated, so it is decoded loosely.
@@ -22,10 +28,10 @@ type rawFood struct {
 	Rating   json.RawMessage `json:"rating"`
 }
 
-// FromFoodsJSON seeds the database from the legacy foods.json at path if the
-// foods table is empty. It is a no-op once data exists, so it is safe to call
+// FromFoodsJSON seeds the database from the legacy foods.json if the foods
+// table is empty. It is a no-op once data exists, so it is safe to call
 // on every startup.
-func FromFoodsJSON(db *sql.DB, path string) error {
+func FromFoodsJSON(db *sql.DB) error {
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM foods`).Scan(&count); err != nil {
 		return fmt.Errorf("count foods: %w", err)
@@ -34,13 +40,9 @@ func FromFoodsJSON(db *sql.DB, path string) error {
 		return nil
 	}
 
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
 	var foods []rawFood
-	if err := json.Unmarshal(data, &foods); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+	if err := json.Unmarshal(foodsJSON, &foods); err != nil {
+		return fmt.Errorf("parse foods.json: %w", err)
 	}
 
 	tx, err := db.Begin()
@@ -49,7 +51,7 @@ func FromFoodsJSON(db *sql.DB, path string) error {
 	}
 	defer tx.Rollback()
 
-	profileID, err := upsertProfile(tx, "Guillaume", guillaumeSlug)
+	profileID, err := insertProfile(tx, "Guillaume", GuillaumeSlug)
 	if err != nil {
 		return err
 	}
@@ -69,7 +71,7 @@ func FromFoodsJSON(db *sql.DB, path string) error {
 
 		catID, ok := categoryIDs[f.Category]
 		if !ok {
-			catID, err = upsertCategory(tx, f.Category)
+			catID, err = insertCategory(tx, f.Category)
 			if err != nil {
 				return err
 			}
@@ -100,15 +102,15 @@ func FromFoodsJSON(db *sql.DB, path string) error {
 	return nil
 }
 
-func upsertProfile(tx *sql.Tx, name, slug string) (int64, error) {
-	res, err := tx.Exec(`INSERT INTO profiles (name, slug) VALUES (?, ?)`, name, slug)
+func insertProfile(tx *sql.Tx, name, slug string) (int64, error) {
+	res, err := tx.Exec(`INSERT INTO profiles (name, slug, is_public) VALUES (?, ?, 1)`, name, slug)
 	if err != nil {
 		return 0, fmt.Errorf("insert profile %q: %w", slug, err)
 	}
 	return res.LastInsertId()
 }
 
-func upsertCategory(tx *sql.Tx, name string) (int64, error) {
+func insertCategory(tx *sql.Tx, name string) (int64, error) {
 	res, err := tx.Exec(`INSERT INTO categories (name) VALUES (?)`, name)
 	if err != nil {
 		return 0, fmt.Errorf("insert category %q: %w", name, err)

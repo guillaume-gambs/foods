@@ -1,16 +1,21 @@
 // Command server runs the Guillaume Gastronomic Gauge backend: it opens the
 // SQLite database, seeds it from the legacy foods.json on first run, and serves
-// the read API plus the static frontend.
+// the API plus the static frontend.
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/guillaume-gambs/aliment/internal/auth"
@@ -23,10 +28,10 @@ func main() {
 	addr := env("ADDR", ":8080")
 	dbPath := env("DB_PATH", "data/aliment.db")
 	staticDir := env("STATIC_DIR", "html")
-	foodsJSON := env("FOODS_JSON", filepath.Join(staticDir, "foods.json"))
 	cookieSecure := os.Getenv("COOKIE_SECURE") == "true"
+	trustProxy := os.Getenv("TRUST_PROXY") == "true"
 
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		log.Fatalf("create data dir: %v", err)
 	}
 
@@ -36,20 +41,47 @@ func main() {
 	}
 	defer conn.Close()
 
-	if err := seed.FromFoodsJSON(conn, foodsJSON); err != nil {
+	if err := seed.FromFoodsJSON(conn); err != nil {
 		log.Fatalf("seed db: %v", err)
 	}
 	bootstrapAdmin(conn)
+	if username, err := auth.EnsureProfileOwner(conn, seed.GuillaumeSlug); err != nil {
+		log.Fatalf("bootstrap profile owner: %v", err)
+	} else if username != "" {
+		log.Printf("created user %q: set its password from the admin panel", username)
+	}
+
+	app := server.New(conn, staticDir, cookieSecure, trustProxy)
+	// After the bootstrap, whose messages may hold the generated admin password.
+	log.SetOutput(io.MultiWriter(os.Stderr, app.LogWriter()))
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           server.New(conn, staticDir, cookieSecure).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-stop.Done()
+		// Less than the 10 seconds Docker waits before killing the process.
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
+	}()
 	log.Printf("listening on %s (db=%s, static=%s)", addr, dbPath, staticDir)
-	if err := srv.ListenAndServe(); err != nil {
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("server: %v", err)
 	}
+	<-stopped
+	app.Close()
 }
 
 func env(key, def string) string {

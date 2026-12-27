@@ -1,11 +1,10 @@
-// Package server wires the HTTP handlers: the read API plus the static frontend.
+// Package server implements the JSON API and serves the static frontend.
 package server
 
 import (
 	"database/sql"
-	"encoding/json"
-	"log"
 	"net/http"
+	"time"
 )
 
 // Server holds the dependencies shared by the HTTP handlers.
@@ -13,12 +12,30 @@ type Server struct {
 	db           *sql.DB
 	staticDir    string
 	cookieSecure bool
+	trustProxy   bool
+	started      time.Time
+	events       *eventLog
+
+	apiLimit      *limiter // every API call, per IP
+	loginLimit    *limiter // failed logins per IP and per username, failed password confirmations per user
+	registerLimit *limiter // account requests, per IP
+	ratingLimit   *limiter // per user
+	createLimit   *limiter // suggestions, families, invitations and friend requests, counted apart, per user
 }
 
 // New builds a Server. cookieSecure should be true in production (behind the
-// HAProxy TLS terminator) and false for plain-HTTP local runs.
-func New(db *sql.DB, staticDir string, cookieSecure bool) *Server {
-	return &Server{db: db, staticDir: staticDir, cookieSecure: cookieSecure}
+// HAProxy TLS terminator) and false for plain-HTTP local runs. trustProxy makes
+// rate limiting use X-Forwarded-For; enable it only behind a proxy that sets it.
+func New(db *sql.DB, staticDir string, cookieSecure, trustProxy bool) *Server {
+	return &Server{
+		db: db, staticDir: staticDir, cookieSecure: cookieSecure, trustProxy: trustProxy,
+		started: time.Now(), events: newEventLog(db),
+		apiLimit:      newLimiter("appels à l'API", 600, time.Minute),
+		loginLimit:    newLimiter("connexions ratées", 5, 15*time.Minute),
+		registerLimit: newLimiter("demandes de compte", 5, 24*time.Hour),
+		ratingLimit:   newLimiter("notes", 240, time.Minute),
+		createLimit:   newLimiter("suggestions et invitations", 30, time.Hour),
+	}
 }
 
 // Handler returns the root http.Handler: /api/* routes plus the static frontend.
@@ -33,20 +50,74 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
+	mux.HandleFunc("POST /api/register", s.handleRegister)
+	mux.HandleFunc("POST /api/password", s.handleChangePassword)
+	mux.HandleFunc("PUT /api/email", s.handleChangeEmail)
+	mux.HandleFunc("PUT /api/settings", s.handleSettings)
 
 	// Ratings (write)
 	mux.HandleFunc("PUT /api/foods/{id}/rating", s.handlePutRating)
+	mux.HandleFunc("GET /api/profiles/{slug}/history", s.handleHistory)
+	mux.HandleFunc("GET /api/export", s.handleExport)
+
+	// Comparison and families
+	mux.HandleFunc("GET /api/compare", s.handleCompare)
+	mux.HandleFunc("GET /api/families", s.handleFamilies)
+	mux.HandleFunc("POST /api/families", s.handleCreateFamily)
+	mux.HandleFunc("PUT /api/families/{id}", s.handleRenameFamily)
+	mux.HandleFunc("DELETE /api/families/{id}", s.handleDeleteFamily)
+	mux.HandleFunc("POST /api/families/{id}/accept", s.handleAcceptInvitation)
+	mux.HandleFunc("POST /api/families/{id}/members", s.handleInvite)
+	mux.HandleFunc("POST /api/families/{id}/head-request", s.handleRequestHead)
+	mux.HandleFunc("PUT /api/families/{id}/members/{member}", s.handleSetRole)
+	mux.HandleFunc("DELETE /api/families/{id}/members/{member}", s.handleRemoveMember)
+
+	// Friends ({id} is the other person's profile)
+	mux.HandleFunc("GET /api/friends", s.handleFriends)
+	mux.HandleFunc("POST /api/friends", s.handleAddFriend)
+	mux.HandleFunc("POST /api/friends/{id}/accept", s.handleAcceptFriend)
+	mux.HandleFunc("DELETE /api/friends/{id}", s.handleRemoveFriend)
+
+	// Game
+	mux.HandleFunc("GET /api/records", s.handleRecords)
+	mux.HandleFunc("POST /api/records", s.handleSaveRecord)
+
+	// Suggestions
+	mux.HandleFunc("GET /api/suggestions", s.handleSuggestions)
+	mux.HandleFunc("POST /api/suggestions", s.handleCreateSuggestion)
+	mux.HandleFunc("POST /api/suggestions/{id}/accept", s.handleAcceptSuggestion)
+	mux.HandleFunc("POST /api/suggestions/{id}/reject", s.handleRejectSuggestion)
 
 	// Admin
+	mux.HandleFunc("POST /api/foods", s.handleCreateFood)
 	mux.HandleFunc("POST /api/profiles", s.handleCreateProfile)
 	mux.HandleFunc("POST /api/users", s.handleCreateUser)
+	mux.HandleFunc("GET /api/logs", s.handleLogs)
+	mux.HandleFunc("DELETE /api/logs", s.handleDeleteLogs)
+	mux.HandleFunc("GET /api/admin/guide", s.handleAdminGuide)
+	mux.HandleFunc("GET /api/head-requests", s.handleHeadRequests)
+	mux.HandleFunc("POST /api/head-requests/{id}/accept", s.handleAcceptHead)
+	mux.HandleFunc("POST /api/head-requests/{id}/reject", s.handleRejectHead)
+	mux.HandleFunc("GET /api/users", s.handleUsers)
+	mux.HandleFunc("POST /api/users/{id}/impersonate", s.handleImpersonate)
+	mux.HandleFunc("POST /api/impersonation/stop", s.handleStopImpersonation)
+	mux.HandleFunc("POST /api/users/{id}/suspend", s.handleSuspendUser)
+	mux.HandleFunc("POST /api/users/{id}/reactivate", s.handleReactivateUser)
+	mux.HandleFunc("POST /api/users/{id}/reset-password", s.handleResetPassword)
+	mux.HandleFunc("DELETE /api/users/{id}", s.handleDeleteUser)
+	mux.HandleFunc("GET /api/registrations", s.handleRegistrations)
+	mux.HandleFunc("GET /api/requests/history", s.handleRequestHistory)
+	mux.HandleFunc("POST /api/registrations/{id}/approve", s.handleApproveRegistration)
+	mux.HandleFunc("POST /api/registrations/{id}/reject", s.handleRejectRegistration)
 
 	mux.Handle("/", http.FileServer(http.Dir(s.staticDir)))
-	return mux
+	return protect(s.limitAPI(s.withUser(guardImpersonation(mux))))
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
-	if err := s.db.PingContext(r.Context()); err != nil {
+	// Reads a table: a ping succeeds even when the file is damaged.
+	var foods int
+	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM foods`).Scan(&foods); err != nil {
 		http.Error(w, "db unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -57,117 +128,4 @@ type profile struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Slug string `json:"slug"`
-}
-
-func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(),
-		`SELECT id, name, slug FROM profiles ORDER BY name`)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer rows.Close()
-
-	profiles := []profile{}
-	for rows.Next() {
-		var p profile
-		if err := rows.Scan(&p.ID, &p.Name, &p.Slug); err != nil {
-			serverError(w, err)
-			return
-		}
-		profiles = append(profiles, p)
-	}
-	writeJSON(w, profiles)
-}
-
-func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(),
-		`SELECT name FROM categories ORDER BY name`)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer rows.Close()
-
-	categories := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			serverError(w, err)
-			return
-		}
-		categories = append(categories, name)
-	}
-	writeJSON(w, categories)
-}
-
-// food keeps the legacy foods.json shape (plus id, needed to target rating
-// writes). Rating is an integer 0-5, or the empty string "" when unrated.
-type food struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	Rating   any    `json:"rating"`
-}
-
-func (s *Server) handleFoods(w http.ResponseWriter, r *http.Request) {
-	slug := r.URL.Query().Get("profile")
-	if slug == "" {
-		slug = "guillaume"
-	}
-
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT f.id, f.name, c.name, rt.rating
-		FROM foods f
-		JOIN categories c ON c.id = f.category_id
-		LEFT JOIN ratings rt
-		    ON rt.food_id = f.id
-		   AND rt.profile_id = (SELECT id FROM profiles WHERE slug = ?)
-		ORDER BY c.name, f.name`, slug)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer rows.Close()
-
-	foods := []food{}
-	for rows.Next() {
-		var f food
-		var rating sql.NullInt64
-		if err := rows.Scan(&f.ID, &f.Name, &f.Category, &rating); err != nil {
-			serverError(w, err)
-			return
-		}
-		if rating.Valid {
-			f.Rating = rating.Int64
-		} else {
-			f.Rating = ""
-		}
-		foods = append(foods, f)
-	}
-	writeJSON(w, foods)
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("encode json: %v", err)
-	}
-}
-
-// decodeJSON decodes the request body into v, writing a 400 and returning false
-// on malformed input.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return false
-	}
-	return true
-}
-
-func serverError(w http.ResponseWriter, err error) {
-	log.Printf("server error: %v", err)
-	http.Error(w, "internal server error", http.StatusInternalServerError)
 }

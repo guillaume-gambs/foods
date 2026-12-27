@@ -5,11 +5,17 @@ services:
     build: .
     image: aliment:dev
     ports:
-      - "${HOST_PORT:-8090}:8080"
+      # Reachable from this machine only, where HAProxy runs. With TRUST_PROXY, a
+      # client reaching the port directly could forge its address.
+      - "${HOST_IP:-127.0.0.1}:${HOST_PORT:-8090}:8080"
     volumes:
       - aliment-data:/data   # SQLite lives on a volume, never in the container
     environment:
       - ADDR=:8080
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}  # first run only
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}       # first run only; generated and logged if empty
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}    # true behind HTTPS
+      - TRUST_PROXY=${TRUST_PROXY:-false}        # true behind HAProxy (option forwardfor)
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/healthz"]

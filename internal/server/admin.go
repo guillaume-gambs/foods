@@ -9,26 +9,10 @@ import (
 	"github.com/guillaume-gambs/aliment/internal/auth"
 )
 
-// requireAdmin writes 401/403 and returns nil unless the caller is an admin.
-func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) *User {
-	u := s.requireUser(w, r)
-	if u == nil {
-		return nil
-	}
-	if u.Role != "admin" {
-		http.Error(w, "admin role required", http.StatusForbidden)
-		return nil
-	}
-	return u
-}
-
-// isUniqueViolation reports whether err is a SQLite UNIQUE constraint failure.
-func isUniqueViolation(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
-}
-
+// handleCreateProfile creates a profile, possibly without owner. API only.
 func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
-	if s.requireAdmin(w, r) == nil {
+	u := s.requireAdmin(w, r)
+	if u == nil {
 		return
 	}
 	var body struct {
@@ -71,24 +55,29 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, profile{ID: id, Name: body.Name, Slug: body.Slug})
+	s.logEvent(r, logAdmin, "%s a créé le profil %s", u.Username, body.Slug)
+	writeJSONStatus(w, http.StatusCreated, profile{ID: id, Name: body.Name, Slug: body.Slug})
 }
 
+// handleCreateUser creates an active account, admin or not. API only: it is the
+// way to add a second admin.
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
-	if s.requireAdmin(w, r) == nil {
+	u := s.requireAdmin(w, r)
+	if u == nil {
 		return
 	}
 	var body struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Role     string `json:"role"`
+		Username      string `json:"username"`
+		Password      string `json:"password"`
+		Role          string `json:"role"`
+		AdminPassword string `json:"admin_password"` // the caller's
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if body.Username == "" || body.Password == "" {
-		http.Error(w, "username and password are required", http.StatusBadRequest)
+	body.Username = strings.ToLower(strings.TrimSpace(body.Username))
+	if !usernamePattern.MatchString(body.Username) || !validPassword(body.Password) {
+		http.Error(w, "invalid username or password", http.StatusBadRequest)
 		return
 	}
 	if body.Role == "" {
@@ -99,6 +88,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.confirmPassword(w, r, u, body.AdminPassword) {
+		return
+	}
 	hash, err := auth.Hash(body.Password)
 	if err != nil {
 		serverError(w, err)
@@ -116,6 +108,6 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, User{ID: id, Username: body.Username, Role: body.Role})
+	s.logEvent(r, logAdmin, "%s a créé le compte %s (%s)", u.Username, body.Username, body.Role)
+	writeJSONStatus(w, http.StatusCreated, User{ID: id, Username: body.Username, Role: body.Role})
 }

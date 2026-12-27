@@ -7,8 +7,10 @@ On peut également filtrer par catégorie d'aliments, ou par note ou les deux.
 
 ## État actuel
 
-Site 100% statique (HTML/CSS/JS vanilla + `foods.json`) servi par nginx, déployé sur
-GitHub Pages (foods.gambs.eu).
+- **En ligne** (foods.gambs.eu) : l'ancien site 100% statique, sur GitHub Pages.
+- **Branche `feature/backend-go-sqlite`** : le serveur Go + SQLite et son frontend, pas
+  encore déployés. Ne pas merger dans `master` avant la mise en service sur le Pi : le
+  workflow GitHub Pages publierait un frontend sans API.
 
 ## Cap visé
 
@@ -17,23 +19,40 @@ avec base de données, profils multiples, authentification et jeu à classements
 
 > Décision d'architecture : GitHub Pages ne peut pas héberger auth, base partagée,
 > classements ni rate limiting. La cible devient un serveur tournant sur le Pi. Le
-> frontend actuel reste réutilisable (il appellera une API au lieu de lire `foods.json`).
+> frontend a été gardé : il lit une API au lieu de `foods.json`.
 
 ## Test (dev local actuel)
 
-### Build
-
 ```bash
-docker build -t foods-like:v1 .
+ADMIN_PASSWORD=change-me docker compose up -d --build   # http://localhost:8090
+go test ./...
 ```
 
-### Run
+`ADMIN_PASSWORD` ne sert qu'au premier démarrage ; sans lui, un mot de passe est généré et
+écrit dans les logs. En production derrière HAProxy : `COOKIE_SECURE=true` et
+`TRUST_PROXY=true` (avec `option forwardfor`).
+
+Le port n'est ouvert que sur la machine elle-même : joint directement, le serveur croirait n'importe
+quelle adresse `X-Forwarded-For`. Pour l'ouvrir au réseau local (test depuis un téléphone) :
+`HOST_IP=0.0.0.0 docker compose up -d`, sans `TRUST_PROXY`. À faire aussi si HAProxy tourne dans un
+autre conteneur, sauf si les deux partagent un réseau Docker.
+
+Sans Docker, `go run ./cmd/server` utilise `data/aliment.db`. Pour mettre cette base, ou une
+sauvegarde, dans le volume Docker :
 
 ```bash
-docker rm -f test-foods-like ; docker run -d -p 80:80 -v ./html:/usr/share/nginx/html/ --name test-foods-like foods-like:v1
+sqlite3 data/aliment.db ".backup data/export.db"   # copie cohérente, même serveur allumé
+docker compose down                                # indispensable : jamais sous un serveur allumé
+docker compose create app
+docker compose cp app:/data data/avant-restauration   # garde la base remplacée (dossier à créer neuf)
+docker compose run --rm --user root --entrypoint rm app -f /data/aliment.db /data/aliment.db-wal /data/aliment.db-shm
+docker compose cp data/export.db app:/data/aliment.db
+docker compose run --rm --user root --entrypoint chown app app /data/aliment.db
+docker compose up -d
 ```
 
-On peut le tester sur http://localhost/
+Les fichiers `-wal` et `-shm` doivent partir avec l'ancienne base : laissés sur place, ils seraient
+rejoués sur la base restaurée et l'abîmeraient.
 
 ---
 
@@ -65,13 +84,22 @@ combo le plus léger sous Docker.
 ## Modèle de droits (décidé)
 
 - Un **user** se connecte sur **son** profil et ne peut modifier que ses propres notes.
-- L'**admin** peut *impersonate* (agir en tant qu'un autre profil), en plus de créer les
-  profils, valider les suggestions et ajouter les aliments au catalogue.
+- L'**admin** gère les comptes et n'a pas d'aliments à noter. Le profil Guillaume appartient au
+  compte `guillaume`, créé au premier démarrage : son mot de passe se définit dans l'onglet Admin.
+- L'admin peut prendre la place d'un utilisateur (*impersonate*) pour l'aider : mot de passe redemandé, 30 minutes au
+  plus, jamais un autre admin, notes et suggestions seulement. Règles dans `internal/server/impersonate.go`.
+- Sans prendre sa place, l'admin ne peut ni lire une liste privée ni modifier une note.
+- Son mot de passe est redemandé pour supprimer un compte, réinitialiser un mot de passe, créer un compte par l'API
+  et effacer le journal : une session volée ne suffit pas.
+- Il crée aussi les profils (API), valide les suggestions, ajoute les aliments et nomme un chef aux familles qui n'en ont plus.
 - **Audit honnête de l'impersonation** : quand l'admin agit en tant qu'un profil, le champ
   `updated_by` enregistre l'**admin réel**, pas le profil impersoné. La trace reflète qui
   a vraiment fait l'action.
 
 ## Schéma de base de données (SQLite)
+
+> Proposition d'origine. Le schéma réel, avec l'historique des notes, les familles et les
+> comptes en attente, est dans [schema.sql](internal/db/schema.sql).
 
 Principe directeur : **séparer les comptes (`users`, qui s'authentifient) des profils
 (`profiles`, dont on note les goûts)**. Le catalogue d'aliments est global et partagé ;
@@ -187,47 +215,64 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 
 ### Phase 2 - Authentification et profils
 
+- [x] Jetons de session hachés (SHA-256), requêtes d'autres sites refusées, en-têtes de sécurité (CSP)
 - [x] Comptes utilisateurs avec hash argon2id
+- [x] Adresse email : obligatoire à l'inscription, unique, utilisable pour se connecter
+- [ ] Envoi d'emails (SMTP) : vérifier l'adresse, mot de passe oublié sans passer par l'admin
 - [x] Sessions par cookie HttpOnly + SameSite=Strict (Secure via `COOKIE_SECURE` en prod)
 - [x] Plusieurs profils, un profil appartenant à un utilisateur
 - [x] Rôle **editor** : se connecte sur son profil, ne modifie que ses propres notes
-- [x] Rôle **admin** : crée les profils et les utilisateurs, peut *impersonate* un profil
-- [ ] Rôle **admin** : valider/rejeter les suggestions, ajouter les aliments (dépend phase 3)
+- [x] Rôle **admin** : crée les profils et les utilisateurs (API seulement, sans écran), peut *impersonate* un profil
+- [x] Rôle **admin** : valider/rejeter les suggestions, ce qui ajoute les aliments
 - [x] Impersonation tracée : `updated_by` = admin réel, pas le profil impersoné
-- [ ] Connexion / déconnexion dans l'UI (frontend)
+- [x] Connexion / déconnexion dans l'UI (frontend)
+- [x] Demande de compte depuis l'UI, approuvée ou refusée par un admin (crée le profil)
+- [x] Changement de mot de passe, et réinitialisation par un admin (mot de passe temporaire)
+- [x] Rôle **admin** : ajouter un aliment directement au catalogue
+- [x] Rôle **admin** : lister, suspendre, réactiver et supprimer les comptes
 
 ### Phase 3 - Notation et suggestions
 
-- [ ] **Interface de notation en liste de smileys** pour un nouveau profil, avec recherche
-      dans la liste (et virtualisation si la liste devient longue, pour le Pi)
-- [ ] Suggestions stockées côté serveur (au lieu du localStorage par visiteur)
+- [x] **Interface de notation en liste de smileys**, avec recherche dans la liste
+- [x] Notation rapide carte par carte (glisser, flèches, touches 0 à 5) pour un profil vide
+- [x] Historique des changements de note
+- [x] Comparaison de deux profils
+- [x] Familles : goûts communs et aliments à éviter, sur invitation, avec des rôles (chef, membre)
+- [x] Amis, sur demande acceptée
+- [x] Listes privées par défaut, visibles par la famille et les amis, ou publiques (page Paramètres).
+      Celle de Guillaume est publique au départ : c'est l'objet du site
+- [x] Suggestions stockées côté serveur, réservées aux utilisateurs connectés
 - [ ] Suggestion d'ajout quand un aliment recherché n'existe pas (ancien TODO)
-- [ ] Workflow admin : transformer une suggestion acceptée en aliment du catalogue
+- [x] Workflow admin : transformer une suggestion acceptée en aliment du catalogue
 - [ ] Gestion des alias d'aliments dans la recherche (ancien TODO)
 
 ### Phase 4 - Jeu amélioré
 
+- [x] Jouer aux flèches du clavier ou en glissant la carte
 - [ ] Enregistrer le nom du joueur et son score en base
 - [ ] Classements : meilleur score du jour / du mois / all-time
-- [ ] Choisir le profil à deviner (le jeu actuel suppose un seul profil)
+- [x] Choisir la personne à deviner : famille, amis ou liste publique
+- [x] Records (meilleure série par joueur et personne devinée) de la famille et des amis
 
 ### Phase 5 - Sécurité et exploitation
 
-- [ ] **Corriger la faille XSS existante** : `displayFoods()` / `displaySuggestions()`
-      injectent du contenu via `innerHTML` (OK aujourd'hui car données de confiance,
-      XSS stockée dès que des utilisateurs ajoutent des aliments) -> `textContent` / échappement
-- [ ] Rate limiting : login (anti brute-force), suggestions, soumission de scores
-- [ ] Verrouillage de compte après N échecs de connexion
-- [ ] Protection CSRF sur les endpoints de modification
-- [ ] Validation des entrées + requêtes paramétrées (anti-injection SQL)
+- [x] **Faille XSS** : plus aucune donnée injectée via `innerHTML` (helper `h()` de `ui.js`)
+- [x] Rate limiting : 5 connexions ratées / 15 min (par IP et par identifiant), 5 demandes de
+      compte / jour et par IP, 1 export / jour et par utilisateur, plus des plafonds sur toute l'API
+- [x] Historique des demandes traitées (comptes, suggestions et chefs de famille)
+- [ ] Rate limiting : soumission de scores (avec la phase 4)
+- [x] Verrouillage de compte 15 min après 5 échecs de connexion. Contrepartie : n'importe qui peut
+      bloquer ainsi un compte dont il connaît l'identifiant, admin compris
+- [x] Protection CSRF sur les endpoints de modification
+- [x] Validation des entrées + requêtes paramétrées (anti-injection SQL)
 - [ ] HTTPS : terminaison TLS par le HAProxy existant sur le Pi (app en HTTP derrière) ;
       penser à `X-Forwarded-For` pour que le rate limiting voie la vraie IP cliente
 - [ ] Intégrité des scores : un score est soumis par le client donc falsifiable. Mitiger
       (état de jeu côté serveur ou session signée) ou assumer que c'est un jeu pour s'amuser
 - [ ] **Sauvegardes SQLite régulières** (carte SD = point de défaillance du Pi) :
       `sqlite3 .backup` sur le volume monté, en cron + copie hors Pi
-- [ ] Journalisation des accès et des modifications (`updated_by` déjà prévu au schéma)
-- [ ] Endpoint `/health` et export CSV des données
+- [x] Journal des connexions et des actions, consultable par l'admin (90 jours, idée reprise de Gokapi)
+- [x] Endpoint `/api/healthz` et export de ses données (ZIP : CSV et JSON)
 
 ## Licence
 

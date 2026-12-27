@@ -9,8 +9,8 @@ given food, on a 0-5 rating scale.
 
 **Mid-migration** from a static GitHub Pages site to a self-hosted Go + SQLite server (see
 the roadmap in [README.md](README.md)). The frontend stays vanilla JS; it now reads
-`/api/foods` instead of `foods.json` (with a fallback to the static file). The legacy
-`foods.json` is the seed source, no longer the runtime source of truth.
+`/api/foods` instead of `foods.json`. The legacy file, now `internal/seed/foods.json`, is embedded in the
+binary and only seeds an empty database. Never put it back in `html/`: it holds ratings.
 
 UI text is in French. Per repo convention, code and documentation are written in English;
 user-facing strings stay French.
@@ -32,7 +32,8 @@ docker compose down -v
 ```
 
 Env vars (see [cmd/server/main.go](cmd/server/main.go)): `ADDR`, `DB_PATH`, `STATIC_DIR`,
-`FOODS_JSON`, and `HOST_PORT` for compose. There are no Go tests yet.
+`ADMIN_USERNAME`, `ADMIN_PASSWORD` (first run only), `COOKIE_SECURE`, `TRUST_PROXY`
+(rate limiting reads `X-Forwarded-For`), and `HOST_IP` and `HOST_PORT` for compose. Tests: `go test ./...`.
 
 ## Deployment
 
@@ -49,7 +50,8 @@ publishing `html/` to `gh-pages`) predates this migration and will be retired.
 
 - [cmd/server/main.go](cmd/server/main.go) - entry point: opens the DB, seeds on first run, serves.
 - [internal/db/](internal/db/) - opens SQLite (pragmas via DSN: WAL, foreign_keys, busy_timeout)
-  and applies the embedded [schema.sql](internal/db/schema.sql) idempotently.
+  and applies the embedded [schema.sql](internal/db/schema.sql) idempotently. A column added to an
+  existing table must also be listed in `migrate()`.
 - [internal/seed/seed.go](internal/seed/seed.go) - one-time migration of `foods.json` into the
   DB when the `foods` table is empty. Food names are globally **unique**; the 7 legacy foods
   filed under two categories are deduped (first occurrence wins, dropped ones logged).
@@ -58,13 +60,49 @@ publishing `html/` to `gh-pages`) predates this migration and will be retired.
   so the frontend swap stays trivial. **Not rated = no row in `ratings`** (the old `rating: ""`
   sentinel is gone server-side; it only survives in the JSON the API emits for compatibility).
 
+- Other files of `internal/server/`:
+  - shared: `middleware.go` (security headers, rate limit, session, impersonation guard), `http.go` (JSON,
+    errors, `transact()`), `store.go` (`queryAll()`), `limit.go` (limits are set in `New()`), `events.go` (log)
+  - accounts: `auth.go`, `register.go` (users are `pending` until an admin approves, which creates the
+    profile), `users.go` (admin management, passwords), `email.go`, `impersonate.go`, `admin.go` (API only)
+  - ratings: `ratings.go`, `foods.go`, `suggestions.go`, `export.go` (ZIP, one a day), `compare.go`
+  - people: `visibility.go`, `families.go`, `heads.go` (requests for a new family head), `friends.go`,
+    `records.go` (game)
+  - `requests.go` (processed requests), `guide.go` (admin guide)
+- `auth.EnsureProfileOwner()` creates the `guillaume` account.
+
+Ratings are private by default. `visibleProfiles()` is the only place that decides who sees whose list
+(self, accepted family or friend, public); any new endpoint exposing ratings must use it. Admins get no
+privileged view and cannot write ratings: they must impersonate. Families and friendships need the other person's acceptance.
+
+Users log in with their username or `email` (`email.go`). Emails are **not verified**: never use one to grant
+access, and only show them to their user and to admins. New foods go through `addFood()` (`foods.go`).
+
+Impersonation (`impersonate.go`): the admin's session is marked `acting_as`; `currentUser()` then returns the user.
+The session is resolved once per request, by `withUser()`: never look it up again in a handler.
+The page sends `X-Account-Id` (`apiFetch()` in `ui.js`): a tab left open after a change of account gets 401.
+Writes are refused unless listed in `impersonationWrites`. Record `u.realID`, not `u.ID`, as author of a change.
+Sessions are stored hashed: always go through `sessionID(r)`. The CSP forbids inline scripts.
+`index.html` is public: admin-only text goes through the API (`guide.go`).
+
+`logEvent()` feeds the admin log page; never pass it passwords or unknown usernames as typed.
+
+Every rating change goes through `saveRating()`, which also writes `rating_history`.
+
 Key schema idea: separate **`users`** (accounts that authenticate) from **`profiles`** (taste
 subjects; Guillaume is one). Ratings are per `(profile, food)`; the food catalog is global.
 
-### Frontend (`html/`, unchanged structure)
+### Frontend (`html/`)
 
-A single `FoodApp` class instantiated on `DOMContentLoaded`. Three modes coexist as
-`.content-panel` divs; `switchMode()` toggles the `active` class. Wiring is by element `id`.
+A single `FoodApp` class instantiated on `DOMContentLoaded`: `script.js` holds the core and search;
+`game.js`, `rating.js`, `social.js` (compare, families, friends), `account.js` (login, settings,
+suggestions, admin) and `logs.js` add
+methods to its prototype; `router.js` maps panels to `#/...` URLs (call `syncURL()` when the visible
+state changes); `ui.js` has the shared helpers. Build DOM with `h()`, never with
+`innerHTML`: names come from users. The modes coexist as
+`.content-panel` divs; `switchMode()` toggles the `active` class. Wiring is by element `id`. Forms go through `onSubmit()`,
+dialogs are native `<dialog>`s (`openModal()`), messages use `showToast()` (never `alert()` or `prompt()`), and `askPassword()` confirms sensitive admin actions.
+Logging out reloads the page so that no private data stays in it.
 
 Frontend details:
 
@@ -76,23 +114,26 @@ Frontend details:
 - `styles.css` - rating colors keyed by class `rating-0` .. `rating-5` and `rating-empty`,
   applied per-row in `displayFoods()`.
 
-### The three modes (all in `FoodApp`)
+### Main modes
+
+Admin accounts only get the admin panel, settings and guide (`ADMIN_MODES` in `router.js`); the panel is
+split into views (`showAdminView()`: requests, suggestions, foods, users, history, logs).
 
 1. **Search/Explore** - `search()` filters `this.foods` by accent-insensitive text match
-   (`removeAccents`) plus multi-select category and rating tag filters.
+   (`normalize()`) plus multi-select category and rating tag filters.
 2. **Game/Guess** - binary like/dislike guess. The split is hardcoded in `makeGuess()`:
    ratings `0,1` = "dislike", `2,3,4,5` = "like". If you change the rating scale or this
-   threshold, update both. Tracks score/streak/total in-memory; only `bestStreak` persists
-   (localStorage key `best-streak`).
-3. **Suggest** - lets visitors propose foods. Suggestions are stored only in the visitor's
-   own localStorage (key `food-suggestions`), capped at 5 displayed. They are NOT sent
-   anywhere and never reach `foods.json` - adding a real food is a manual edit to the JSON.
+   threshold, update both. Tracks score/streak/total in-memory; only the best streak persists
+   (`/api/records` when logged in, localStorage key `best-streak` for visitors).
+3. **Suggest** - logged-in users propose foods; accepting one in the admin panel adds it to the catalog.
+4. **Rate** - hidden for users without a profile, such as the admin; quick cards (default for an empty profile), list, history.
+5. **Compare / Families** - both read `/api/compare`; the aggregation is client-side in `social.js`.
+
+Swipe (`attachSwipe()`) and keyboard (`handleKey()`) drive both the game and the quick cards.
 
 `emojiMappings` at the top of `script.js` is the single source of truth mapping each rating
 (including `''`) to its emoji and French label; both display and game logic read from it.
 
 ## Notes
 
-- `html/food-rating-game.html` is a standalone experimental page, not linked from the main
-  app or the deploy flow.
 - `public/` contains only a `.empty` placeholder and is unused by the live site.

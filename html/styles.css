@@ -6,7 +6,7 @@
 
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, #5a67d8 0%, #764ba2 100%);
     min-height: 100vh;
     color: #333;
 }
@@ -15,6 +15,36 @@ body {
     max-width: 1200px;
     margin: 0 auto;
     padding: 20px;
+}
+
+.impersonation {
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    padding: 10px 15px;
+    text-align: center;
+    font-weight: 600;
+    color: #3a2500;
+    background: #ffc94d;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+.impersonation button {
+    margin-left: 10px;
+}
+
+.game-records {
+    max-width: 420px;
+    margin: 20px auto 0;
+}
+
+.game-records h3 {
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+.game-records .me {
+    font-weight: 700;
 }
 
 /* Header */
@@ -50,7 +80,7 @@ body {
 }
 
 .mode-btn {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(0, 0, 0, 0.2);
     border: 2px solid rgba(255, 255, 255, 0.3);
     color: white;
     padding: 12px 24px;
@@ -70,6 +100,16 @@ body {
     background: rgba(255, 255, 255, 0.9);
     color: #333;
     box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2);
+}
+
+.footer {
+    margin-top: 30px;
+    text-align: center;
+}
+
+.admin-tabs {
+    justify-content: center;
+    margin-bottom: 20px;
 }
 
 /* Content Panels */
@@ -100,7 +140,7 @@ body {
 
 .search-input:focus {
     outline: none;
-    border-color: #667eea;
+    border-color: #5a67d8;
     box-shadow: 0 0 15px rgba(102, 126, 234, 0.2);
 }
 
@@ -131,6 +171,7 @@ body {
     padding: 8px 16px;
     border-radius: 20px;
     cursor: pointer;
+    font: inherit;
     font-size: 14px;
     transition: all 0.3s ease;
     user-select: none;
@@ -142,9 +183,9 @@ body {
 }
 
 .tag.selected {
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, #5a67d8, #764ba2);
     color: white;
-    border-color: #667eea;
+    border-color: #5a67d8;
 }
 
 /* Table Styles */
@@ -155,7 +196,7 @@ body {
 }
 
 .food-table th {
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, #5a67d8, #764ba2);
     color: white;
     padding: 15px;
     text-align: left;
@@ -207,7 +248,7 @@ body {
 .stat-number {
     font-size: 2rem;
     font-weight: bold;
-    color: #667eea;
+    color: #5a67d8;
 }
 
 .stat-label {
@@ -217,7 +258,7 @@ body {
 }
 
 .game-card {
-    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    background: linear-gradient(135deg, #a63fb5 0%, #d13654 100%);
     border-radius: 20px;
     padding: 40px;
     margin: 30px 0;
@@ -247,7 +288,7 @@ body {
 }
 
 .choice-btn {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(0, 0, 0, 0.2);
     border: 3px solid rgba(255, 255, 255, 0.3);
     color: white;
     padding: 15px 25px;
@@ -294,7 +335,7 @@ body {
 }
 
 .next-btn {
-    background: linear-gradient(135deg, #4caf50, #45a049);
+    background: linear-gradient(135deg, #2e7d32, #276b2b);
     border: none;
     color: white;
     padding: 15px 30px;
@@ -361,7 +402,7 @@ body {
 .form-group select:focus,
 .form-group textarea:focus {
     outline: none;
-    border-color: #667eea;
+    border-color: #5a67d8;
 }
 
 .form-group textarea {
@@ -371,7 +412,7 @@ body {
 
 .suggest-btn {
     width: 100%;
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, #5a67d8, #764ba2);
     border: none;
     color: white;
     padding: 15px;
@@ -402,7 +443,7 @@ body {
     padding: 15px;
     border-radius: 10px;
     margin-bottom: 10px;
-    border-left: 4px solid #667eea;
+    border-left: 4px solid #5a67d8;
 }
 
 .suggestion-item h4 {
@@ -411,7 +452,7 @@ body {
 }
 
 .suggestion-item .category {
-    color: #667eea;
+    color: #5a67d8;
     font-size: 0.9rem;
     margin-bottom: 5px;
 }
@@ -422,49 +463,12 @@ body {
 }
 
 .suggestion-item .date {
-    color: #999;
+    color: #666;
     font-size: 0.8rem;
     margin-top: 10px;
 }
 
 /* Responsive Design */
-@media (max-width: 768px) {
-    .container {
-        padding: 10px;
-    }
-
-    .header h1 {
-        font-size: 2rem;
-    }
-
-    .choice-buttons {
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .choice-btn {
-        width: 100%;
-        max-width: 250px;
-    }
-
-    .food-name {
-        font-size: 2rem;
-    }
-
-    .game-stats {
-        flex-direction: column;
-        gap: 15px;
-    }
-
-    .mode-switcher {
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .mode-btn {
-        width: 200px;
-    }
-}
 /* ---- Auth + notation ---- */
 
 .user-area {
@@ -482,7 +486,7 @@ body {
 }
 
 .btn-link {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(0, 0, 0, 0.2);
     color: white;
     border: 1px solid rgba(255, 255, 255, 0.5);
     padding: 6px 16px;
@@ -493,27 +497,24 @@ body {
 }
 
 .btn-link:hover {
-    background: rgba(255, 255, 255, 0.35);
+    background: rgba(0, 0, 0, 0.35);
 }
 
-/* Login modal */
-.modal-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
-}
-
+/* Dialogs */
 .modal {
+    margin: auto;
     background: white;
+    color: #333;
+    border: none;
     border-radius: 20px;
     padding: 30px;
     width: 90%;
     max-width: 380px;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+}
+
+.modal::backdrop {
+    background: rgba(0, 0, 0, 0.5);
 }
 
 .modal h2 {
@@ -522,7 +523,7 @@ body {
 }
 
 .modal-error {
-    color: #e53935;
+    color: #c62828;
     min-height: 1.2em;
     font-size: 0.9rem;
     margin: 5px 0;
@@ -534,6 +535,55 @@ body {
     justify-content: flex-end;
     margin-top: 15px;
 }
+
+#toasts {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateX(40px);
+    transition: opacity 0.3s, transform 0.3s;
+    max-width: 380px;
+    word-break: break-word;
+}
+
+.toast.visible {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.toast-success { background: #2e7d32; color: white; }
+.toast-error   { background: #c62828; color: white; }
+.toast-info    { background: #1565c0; color: white; }
+
+.toast-close {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0 2px;
+    opacity: 0.7;
+    flex-shrink: 0;
+}
+
+.toast-close:hover { opacity: 1; }
 
 .btn-secondary {
     background: #f5f5f5;
@@ -603,7 +653,7 @@ body {
 
 .rate-row-category {
     font-size: 0.8rem;
-    color: #888;
+    color: #666;
 }
 
 .rate-smileys {
@@ -628,17 +678,478 @@ body {
 }
 
 .smiley-btn.selected {
-    border-color: #667eea;
+    border-color: #5a67d8;
     background: rgba(102, 126, 234, 0.15);
 }
 
 .clear-btn {
     font-size: 0.9rem;
-    color: #999;
+    color: #666;
 }
 
 .rate-empty {
     color: #666;
     text-align: center;
     padding: 20px;
+}
+
+/* ---- Swipe cards, comparison, families, admin ---- */
+[hidden] {
+    display: none !important;
+}
+
+.game-card {
+    touch-action: pan-y; /* horizontal drags belong to the swipe, vertical ones scroll */
+    user-select: none;
+    cursor: grab;
+    transition: transform 0.2s ease, outline-color 0.1s;
+    outline: 6px solid transparent;
+}
+
+.game-card.dragging {
+    cursor: grabbing;
+    transition: outline-color 0.1s;
+}
+
+.game-card[data-swipe="left"] { outline-color: #f44336; }
+.game-card[data-swipe="right"] { outline-color: #4caf50; }
+.game-card[data-swipe="up"] { outline-color: #9c27b0; }
+.game-card[data-swipe="down"] { outline-color: #9e9e9e; }
+
+.game-card .result {
+    background: rgba(255, 255, 255, 0.92);
+}
+
+#game-panel,
+#rate-panel {
+    overflow: hidden; /* a dragged card must not widen the page */
+}
+
+.result-line {
+    margin-top: 10px;
+    font-size: 1rem;
+}
+
+.quick {
+    text-align: center;
+}
+
+.quick-card {
+    touch-action: none;
+    max-width: 480px;
+    margin: 15px auto;
+}
+
+.quick-card .food-category {
+    margin-bottom: 0;
+}
+
+.quick-progress {
+    height: 8px;
+    margin: 15px 0 8px;
+    background: #eee;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+#quickBar {
+    height: 100%;
+    background: linear-gradient(135deg, #5a67d8, #764ba2);
+    transition: width 0.2s;
+}
+
+.quick-buttons {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+    max-width: 640px;
+    margin: 0 auto 15px;
+}
+
+.quick-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 4px;
+    font-size: 0.8rem;
+    color: #333;
+    background: #f5f5f5;
+    border: 2px solid transparent;
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.quick-btn:hover {
+    border-color: #5a67d8;
+}
+
+.quick-emoji {
+    font-size: 1.8rem;
+}
+
+#quickControls .rate-hint {
+    margin-top: 15px;
+}
+
+.btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.panel-title {
+    margin: 10px 0 15px;
+    text-align: center;
+}
+
+.compare-selects {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+}
+
+.compare-selects select {
+    min-width: 0;
+    padding: 10px 14px;
+    border: 2px solid #e0e0e0;
+    border-radius: 15px;
+    font-size: 1rem;
+}
+
+.match-score {
+    margin-top: 20px;
+    text-align: center;
+    font-size: 3.5rem;
+    font-weight: bold;
+    color: #5a67d8;
+}
+
+.match-label {
+    text-align: center;
+    color: #666;
+    margin-bottom: 20px;
+}
+
+.food-section {
+    margin: 12px 0;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.food-section summary {
+    padding: 12px 15px;
+    background: #f8f9fa;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.food-section .rate-row {
+    flex-wrap: nowrap;
+}
+
+.rating-emoji {
+    font-size: 1.4rem;
+    margin-left: 6px;
+}
+
+.row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.row-actions.centered {
+    justify-content: center;
+}
+
+.small-btn {
+    padding: 8px 14px;
+    font-size: 0.9rem;
+    color: #333;
+    background: #f5f5f5;
+    border: 1px solid #ddd;
+    border-radius: 15px;
+    cursor: pointer;
+}
+
+.small-btn.primary {
+    color: white;
+    background: #5a67d8;
+    border-color: #5a67d8;
+}
+
+.small-btn.danger {
+    color: #c62828;
+}
+
+.family-result {
+    margin: 25px 0;
+}
+
+.family-form {
+    max-width: 600px;
+    margin: 25px auto 0;
+}
+
+.family-form h3 {
+    margin-bottom: 15px;
+}
+
+.notice {
+    padding: 10px 15px;
+    background: rgba(255, 193, 7, 0.2);
+    border-radius: 10px;
+}
+
+.family-card {
+    margin-bottom: 15px;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.family-card > .rate-row:first-child {
+    background: #f8f9fa;
+}
+
+.inline-form {
+    display: flex;
+    gap: 8px;
+    padding: 12px;
+}
+
+.inline-form input {
+    flex: 1;
+    min-width: 0;
+    max-width: 320px;
+    padding: 8px 12px;
+    font-size: 16px;
+    border: 2px solid #e0e0e0;
+    border-radius: 15px;
+}
+
+.visibility {
+    border: none;
+    margin-bottom: 10px;
+}
+
+.visibility legend {
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.visibility label {
+    display: block;
+    padding: 6px 0;
+    cursor: pointer;
+}
+
+.settings-saved {
+    color: #333;
+}
+
+.log-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.log-controls select,
+.log-controls input {
+    padding: 8px 12px;
+    font-size: 0.95rem;
+    border: 2px solid #e0e0e0;
+    border-radius: 10px;
+}
+
+.log-controls input {
+    flex: 1;
+    min-width: 160px;
+}
+
+.log-viewer {
+    height: 55vh;
+    padding: 15px;
+    overflow: auto;
+    font-family: monospace;
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: #d6deeb;
+    background: #11151c;
+    border-radius: 12px;
+}
+
+.log-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+}
+
+.log-date,
+.log-ip {
+    color: #8a97a8;
+}
+
+.log-category {
+    min-width: 75px;
+    color: #7fdbca;
+}
+
+.log-message {
+    flex: 1;
+    min-width: 200px;
+    overflow-wrap: anywhere;
+}
+
+.log-warning .log-category,
+.log-warning .log-message {
+    color: #ffcb6b;
+}
+
+.log-admin .log-category {
+    color: #c792ea;
+}
+
+.guide {
+    line-height: 1.6;
+}
+
+.guide h3 {
+    margin: 20px 0 8px;
+}
+
+.guide ul,
+.guide ol {
+    padding-left: 25px;
+}
+
+.copy-row {
+    display: flex;
+    gap: 8px;
+}
+
+.copy-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px;
+    font-family: monospace;
+    font-size: 1rem;
+    border: 2px solid #e0e0e0;
+    border-radius: 10px;
+}
+
+@media (max-width: 768px) {
+    .container {
+        padding: 10px;
+    }
+
+    .header h1,
+    .food-name {
+        font-size: 2rem;
+    }
+
+    .choice-buttons {
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .choice-btn {
+        width: 100%;
+        max-width: 250px;
+    }
+
+    .content-panel {
+        padding: 20px 15px;
+    }
+
+    .mode-switcher {
+        gap: 8px;
+    }
+
+    .mode-btn {
+        width: auto;
+        padding: 10px 14px;
+        font-size: 14px;
+    }
+
+    .game-stats {
+        gap: 5px;
+        padding: 12px;
+    }
+
+    .game-card {
+        padding: 30px 15px;
+        margin: 15px 0;
+    }
+
+    .quick-card {
+        margin: 15px auto;
+    }
+
+    .quick-buttons {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+.family-card > .rate-hint {
+    padding: 10px 12px 0;
+}
+
+.game-records .rate-row {
+    flex-wrap: nowrap;
+    text-align: left;
+}
+
+.game-records .rate-row > :last-child {
+    white-space: nowrap;
+}
+
+/* Long names and narrow phones */
+.food-table td,
+.rate-row,
+.family-card,
+.panel-title,
+.rate-hint,
+.food-name,
+.impersonation,
+.modal {
+    overflow-wrap: anywhere;
+}
+
+.rate-row-info {
+    min-width: 0;
+}
+
+select {
+    max-width: 100%;
+}
+
+@media (max-width: 400px) {
+    .rate-smileys {
+        flex-wrap: wrap;
+    }
+
+    .food-table th,
+    .food-table td {
+        padding: 10px 6px;
+        font-size: 0.9rem;
+    }
+
+    .modal {
+        padding: 20px;
+    }
+
+    #toasts {
+        top: 10px;
+        right: 10px;
+        left: 10px;
+        max-width: none;
+    }
+
+    .toast {
+        max-width: none;
+    }
 }
