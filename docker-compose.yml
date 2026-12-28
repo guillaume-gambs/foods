@@ -12,6 +12,7 @@ services:
       - aliment-data:/data   # SQLite lives on a volume, never in the container
     environment:
       - ADDR=:8080
+      - INIT_DB=${INIT_DB:-false}                # true on the first run only: creates the database
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}  # first run only
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}       # first run only; generated and logged if empty
       - COOKIE_SECURE=${COOKIE_SECURE:-false}    # true behind HTTPS

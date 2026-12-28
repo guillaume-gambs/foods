@@ -9,8 +9,8 @@ On peut également filtrer par catégorie d'aliments, ou par note ou les deux.
 
 - **En ligne** (foods.gambs.eu) : l'ancien site 100% statique, sur GitHub Pages.
 - **Branche `feature/backend-go-sqlite`** : le serveur Go + SQLite et son frontend, pas
-  encore déployés. Ne pas merger dans `master` avant la mise en service sur le Pi : le
-  workflow GitHub Pages publierait un frontend sans API.
+  encore déployés. Le workflow GitHub Pages y est supprimé : l'ancien site reste servi par la
+  branche `gh-pages`, à garder jusqu'à ce que le domaine pointe vers le Pi.
 
 ## Cap visé
 
@@ -24,9 +24,12 @@ avec base de données, profils multiples, authentification et jeu à classements
 ## Test (dev local actuel)
 
 ```bash
-ADMIN_PASSWORD=change-me docker compose up -d --build   # http://localhost:8090
+INIT_DB=true ADMIN_PASSWORD=change-me docker compose up -d --build   # http://localhost:8090
 go test ./...
 ```
+
+`INIT_DB=true` ne sert qu'à créer la base. Sans lui, le serveur refuse de démarrer si elle est absente :
+un volume mal monté ne doit pas passer pour un site neuf.
 
 `ADMIN_PASSWORD` ne sert qu'au premier démarrage ; sans lui, un mot de passe est généré et
 écrit dans les logs. En production derrière HAProxy : `COOKIE_SECURE=true` et
@@ -47,12 +50,39 @@ docker compose create app
 docker compose cp app:/data data/avant-restauration   # garde la base remplacée (dossier à créer neuf)
 docker compose run --rm --user root --entrypoint rm app -f /data/aliment.db /data/aliment.db-wal /data/aliment.db-shm
 docker compose cp data/export.db app:/data/aliment.db
-docker compose run --rm --user root --entrypoint chown app app /data/aliment.db
+docker compose run --rm --user root --entrypoint chown app 10001:10001 /data/aliment.db
 docker compose up -d
 ```
 
 Les fichiers `-wal` et `-shm` doivent partir avec l'ancienne base : laissés sur place, ils seraient
 rejoués sur la base restaurée et l'abîmeraient.
+
+## Image pour le Raspberry Pi
+
+L'image se construit sur le PC, sans émulateur : le binaire est compilé pour ARMv7 par le PC lui-même.
+
+```bash
+docker buildx build --platform linux/arm/v7 -t aliment:dev --load .
+docker save aliment:dev | ssh <pi> docker load
+docker compose up -d --no-build      # sur le Pi, avec docker-compose.yml et scripts/
+```
+
+`aliment:dev` désigne ensuite l'image ARM sur le PC : `docker compose up -d --build` y remet celle du PC.
+
+## Sauvegardes
+
+`scripts/backup.sh` copie la base du conteneur, serveur allumé, vérifie la copie, garde les 30 dernières
+et les envoie sur une autre machine. Sans `BACKUP_REMOTE`, elles restent sur la même carte SD que la
+base, donc ne protègent pas d'une panne. Dans la crontab d'un utilisateur du groupe `docker` :
+
+```cron
+MAILTO=""
+15 4 * * * BACKUP_REMOTE=user@nas:backups/aliment /opt/aliment/scripts/backup.sh >> /opt/aliment/backup.log 2>&1
+```
+
+`rsync` doit être installé des deux côtés, avec une clé SSH sans mot de passe réservée à cet usage. Les
+copies contiennent les emails et les empreintes des mots de passe. Pour restaurer, suivre la procédure
+ci-dessus avec le fichier choisi. Faire aussi une sauvegarde avant chaque mise à jour.
 
 ---
 
@@ -211,7 +241,7 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 - [x] Adapter le frontend pour consommer l'API au lieu de `foods.json`
 - [x] Dockerfile multi-stage (binaire Go -> Alpine, ~21 Mo) + `docker compose`
       (un service app), base SQLite sur volume monté
-- [ ] Build et publication multi-arch via `docker buildx` (`linux/amd64` + `linux/arm/v7`)
+- [x] Image ARMv7 construite sur le PC via `docker buildx` (jamais encore lancée sur le Pi)
 
 ### Phase 2 - Authentification et profils
 
@@ -242,9 +272,20 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 - [x] Listes privées par défaut, visibles par la famille et les amis, ou publiques (page Paramètres).
       Celle de Guillaume est publique au départ : c'est l'objet du site
 - [x] Suggestions stockées côté serveur, réservées aux utilisateurs connectés
-- [ ] Suggestion d'ajout quand un aliment recherché n'existe pas (ancien TODO)
+- [x] Suggestion d'ajout quand un aliment recherché n'existe pas (ancien TODO)
+- [x] Recherche tolérante : pluriels et une faute de frappe
+- [x] Notation rapide : 40 aliments courants d'abord, les mêmes pour tous
+- [x] Aliments courants manquants (poulet, pizza, œuf...) ajoutés à la base réelle, pas à `foods.json`
 - [x] Workflow admin : transformer une suggestion acceptée en aliment du catalogue
 - [ ] Gestion des alias d'aliments dans la recherche (ancien TODO)
+
+### Après le déploiement, si les proches s'en servent
+
+- [ ] **« Qui vient manger ? »** : cocher des personnes visibles (2 à 20) sans créer de famille et voir ce
+      que tous aiment et ce qu'il faut éviter. `GET /api/compare` accepte déjà plusieurs profils
+- [ ] **Allergies et régimes** : une ligne libre et facultative par profil. Donnée de santé : jamais
+      publique par défaut, et affichée « à confirmer avec la personne »
+- [ ] **Message « ton compte est accepté »** à copier après l'approbation, à défaut d'emails
 
 ### Phase 4 - Jeu amélioré
 
@@ -269,8 +310,10 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
       penser à `X-Forwarded-For` pour que le rate limiting voie la vraie IP cliente
 - [ ] Intégrité des scores : un score est soumis par le client donc falsifiable. Mitiger
       (état de jeu côté serveur ou session signée) ou assumer que c'est un jeu pour s'amuser
-- [ ] **Sauvegardes SQLite régulières** (carte SD = point de défaillance du Pi) :
-      `sqlite3 .backup` sur le volume monté, en cron + copie hors Pi
+- [x] Script de sauvegarde vérifiée, avec rotation et copie hors du Pi (`scripts/backup.sh`)
+- [ ] Le planifier sur le Pi et choisir la machine qui reçoit les copies
+- [x] Démarrage refusé si la base est absente (`INIT_DB=true` pour en créer une)
+- [x] `Cache-Control` : pages revérifiées à chaque visite, réponses de l'API jamais gardées
 - [x] Journal des connexions et des actions, consultable par l'admin (90 jours, idée reprise de Gokapi)
 - [x] Endpoint `/api/healthz` et export de ses données (ZIP : CSV et JSON)
 

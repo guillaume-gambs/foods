@@ -188,6 +188,17 @@ func TestSeedFileIsNotServed(t *testing.T) {
 	}
 }
 
+func TestCacheHeaders(t *testing.T) {
+	anon := newTestApp(t)
+	for path, want := range map[string]string{"/": "no-cache", "/api/foods": "no-store", "/api/me": "no-store"} {
+		rec := httptest.NewRecorder()
+		anon.handler.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control %q, want %q", path, got, want)
+		}
+	}
+}
+
 // A tab opened for an account must not act for the one logged in since.
 func TestStaleTabIsRefused(t *testing.T) {
 	anon := newTestApp(t)

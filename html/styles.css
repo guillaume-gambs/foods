@@ -188,6 +188,18 @@ body {
     border-color: #5a67d8;
 }
 
+.filter-toggle {
+    display: none;
+}
+
+.search-help:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+
 /* Table Styles */
 .food-table {
     width: 100%;
@@ -212,10 +224,9 @@ body {
     background: rgba(102, 126, 234, 0.05);
 }
 
-.emoji-cell {
+.emoji-cell .emoji {
     font-size: 1.5rem;
-    text-align: center;
-    width: 80px;
+    vertical-align: middle;
 }
 
 /* Rating Colors */
@@ -1046,9 +1057,52 @@ body {
         padding: 10px;
     }
 
-    .header h1,
+    .header {
+        margin-bottom: 15px;
+        padding: 12px;
+    }
+
+    .header h1 {
+        font-size: 1.6rem;
+        margin-bottom: 4px;
+    }
+
+    .header p {
+        font-size: 0.95rem;
+    }
+
+    .user-area {
+        margin-top: 8px;
+    }
+
+    .mode-switcher {
+        margin-bottom: 15px;
+    }
+
     .food-name {
         font-size: 2rem;
+    }
+
+    /* Folded, or they would push the results off the screen. */
+    .filter-toggle {
+        display: inline-block;
+    }
+
+    .filters {
+        display: none;
+        margin: 15px 0;
+    }
+
+    .filters.open {
+        display: block;
+    }
+
+    .search-input {
+        margin-bottom: 12px;
+    }
+
+    .food-table {
+        margin-top: 12px;
     }
 
     .choice-buttons {

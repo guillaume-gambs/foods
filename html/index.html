@@ -30,7 +30,8 @@
         <div class="content-panel active" id="search-panel">
             <input type="text" class="search-input" id="searchInput" aria-label="Rechercher un aliment" placeholder="Rechercher un aliment...">
 
-            <div class="filters">
+            <button type="button" class="tag filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filters">🎚️ Filtrer</button>
+            <div class="filters" id="filters">
                 <div class="filter-group">
                     <h3>Catégories</h3>
                     <div class="filter-tags" id="categoryFilters"></div>
@@ -42,6 +43,7 @@
                 </div>
             </div>
 
+            <div class="search-help" id="searchHelp" role="status"></div>
             <table class="food-table" id="foodTable">
                 <thead>
                     <tr>
@@ -224,7 +226,7 @@
 
             <h3>Sans compte</h3>
             <ul>
-                <li><strong>🔍 Explorer</strong> : cherchez un aliment pour savoir si Guillaume l'aime. Les catégories et les évaluations se combinent.</li>
+                <li><strong>🔍 Explorer</strong> : cherchez un aliment pour savoir si Guillaume l'aime. S'il manque, un bouton permet de le suggérer. Les catégories et les évaluations se combinent.</li>
                 <li><strong>🎮 Deviner</strong> : pariez sur les goûts de quelqu'un, à choisir dans la liste. Glissez la carte ou utilisez les flèches : ⬅️ n'aime pas, ➡️ aime.</li>
                 <li><strong>⚖️ Comparer</strong> : choisissez deux personnes pour voir leur pourcentage de goûts communs et leurs désaccords.</li>
                 <li>Sans compte, vous ne voyez que les listes publiques.</li>
@@ -239,7 +241,7 @@
 
             <h3>Noter ses aliments</h3>
             <ul>
-                <li><strong>⚡ Rapide</strong> : une carte par aliment. ⬅️ je n'aime pas, ➡️ j'aime, ⬆️ mon favori, ⬇️ passer.</li>
+                <li><strong>⚡ Rapide</strong> : une carte par aliment, en commençant par les mêmes aliments courants pour tous, afin de pouvoir vous comparer. ⬅️ je n'aime pas, ➡️ j'aime, ⬆️ mon favori, ⬇️ passer.</li>
                 <li>Pour être plus précis, cliquez sur un smiley ou tapez un chiffre de 0 (je déteste) à 5 (mon favori).</li>
                 <li><strong>📋 Liste</strong> : retrouvez un aliment, changez sa note ou effacez-la avec ✖.</li>
                 <li><strong>🕘 Historique</strong> : tous vos changements de note.</li>

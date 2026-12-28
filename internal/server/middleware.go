@@ -8,7 +8,8 @@ import (
 )
 
 // protect refuses requests sent by other sites, subdomains included, and tells
-// the browser to run only our own scripts and never to show the site in a frame.
+// the browser to run only our own scripts, never to show the site in a frame, and
+// what it may keep.
 func protect(next http.Handler) http.Handler {
 	sameOrigin := http.NewCrossOriginProtection().Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -17,6 +18,13 @@ func protect(next http.Handler) http.Handler {
 			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		// Files are checked again at each visit, so that an update never mixes old and
+		// new scripts. API answers, private for some, are never kept.
+		cache := "no-cache"
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			cache = "no-store"
+		}
+		h.Set("Cache-Control", cache)
 		sameOrigin.ServeHTTP(w, r)
 	})
 }

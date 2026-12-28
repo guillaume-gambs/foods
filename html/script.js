@@ -12,6 +12,27 @@ const emojiMappings = {
     '5': { emoji: '🤩', humanized: 'Mon favori' }
 };
 
+// Drops the mark of a plural. Short words are kept: "riz", "noix", "pois".
+function singular(word) {
+    return word.length < 5 ? word : word.replace(/s$/, '').replace(/([aeo]u)x$/, '$1');
+}
+
+// Whether one letter added, removed or replaced, or two swapped, turn a into b. The
+// first letter must be right: "œuf" is not a typo of "bœuf".
+function oneTypoAway(a, b) {
+    let start = 0;
+    while (start < a.length && a[start] === b[start]) start++;
+    let [endA, endB] = [a.length, b.length];
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+        endA--;
+        endB--;
+    }
+    const [restA, restB] = [a.slice(start, endA), b.slice(start, endB)];
+    const typo = (restA.length <= 1 && restB.length <= 1)
+        || (restA.length === 2 && restA === [...restB].reverse().join(''));
+    return start > 0 && typo;
+}
+
 class FoodApp {
     constructor() {
         this.foods = [];
@@ -28,6 +49,7 @@ class FoodApp {
         // Auth + notation state
         this.user = null;
         this.rateFoods = [];
+        this.starterFoods = [];
         this.rateError = '';
         this.rateView = 'list';
         this.quick = { queue: [], done: [], busy: false };
@@ -85,6 +107,10 @@ class FoodApp {
         });
 
         document.getElementById('searchInput').addEventListener('input', () => this.search());
+        document.getElementById('filterToggle').addEventListener('click', (e) => {
+            const open = document.getElementById('filters').classList.toggle('open');
+            e.currentTarget.ariaExpanded = String(open);
+        });
 
         this.setupGame();
         this.setupAccount();
@@ -195,24 +221,65 @@ class FoodApp {
         });
         show('categoryFilters', this.categoryFilters);
         show('ratingFilters', this.ratingFilters);
+        const count = this.categoryFilters.length + this.ratingFilters.length;
+        document.getElementById('filterToggle').textContent = count ? `🎚️ Filtrer (${count})` : '🎚️ Filtrer';
     }
 
-    // Whether the name or the category contains the query, already normalized.
-    matches(food, query) {
-        return this.normalize(food.name).includes(query) || this.normalize(food.category).includes(query);
+    words(text) {
+        return this.normalize(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    }
+
+    // Foods whose name or category has a word starting with each word of the query,
+    // singular or plural. Without any, those whose name is one typo away.
+    findFoods(foods, query) {
+        const wanted = this.words(query).map(singular);
+        const matching = (accepts) => foods.filter((food) => {
+            const name = this.words(food.name);
+            const category = this.words(food.category);
+            return wanted.every(word => accepts(word, name, category));
+        });
+        const exact = matching((word, name, category) => [...name, ...category].some(w => w.startsWith(word)));
+        if (exact.length) return { foods: exact, close: false };
+        const close = matching((word, name) => name.some(w => w.startsWith(word)
+            || (word.length >= 4 && oneTypoAway(word, singular(w)))));
+        return { foods: close, close: close.length > 0 };
     }
 
     search() {
-        const query = this.normalize(document.getElementById('searchInput').value);
+        const query = document.getElementById('searchInput').value.trim();
         const accepts = (filters, value) => filters.length === 0 || filters.includes(value);
-        this.displayFoods(this.foods.filter(food => accepts(this.categoryFilters, food.category)
-            && accepts(this.ratingFilters, String(food.rating)) && this.matches(food, query)));
+        const found = this.findFoods(this.foods, query);
+        const shown = found.foods.filter(food => accepts(this.categoryFilters, food.category)
+            && accepts(this.ratingFilters, String(food.rating)));
+        this.displayFoods(shown);
+        this.showSearchHelp(query, found, shown.length);
         if (this.mode === 'search') this.syncURL();
+    }
+
+    // Tells why the results are not what was typed, and offers to ask for the
+    // missing food.
+    showSearchHelp(query, found, shown) {
+        const help = document.getElementById('searchHelp');
+        const missing = query !== '' && (found.close || found.foods.length === 0);
+        const useful = this.foodsError === '' && (missing || shown === 0);
+        document.getElementById('foodTable').hidden = useful && shown === 0;
+        const text = !missing ? 'Aucun aliment avec ces filtres.'
+            : `« ${query} » n'est pas dans la liste.${shown ? ' Résultats proches :' : ''}`;
+        help.replaceChildren(...(useful ? [h('span', {}, text)] : []), ...(useful && missing ? [
+            h('button', { type: 'button', className: 'small-btn', onclick: () => this.suggestFood(query) },
+                '💡 Suggérer cet aliment')
+        ] : []));
+    }
+
+    async suggestFood(name) {
+        document.getElementById('suggestName').value = name.slice(0, 80);
+        await this.openMode('suggest');
     }
 
     displayFoods(foods) {
         const rows = foods.map(food => h('tr', { className: food.rating === '' ? 'rating-empty' : `rating-${food.rating}` },
-            h('td', { className: 'emoji-cell' }, emojiMappings[food.rating].emoji),
+            h('td', { className: 'emoji-cell' },
+                h('span', { className: 'emoji' }, emojiMappings[food.rating].emoji), ' ', emojiMappings[food.rating].humanized),
             h('td', {}, food.category),
             h('td', {}, food.name)));
         document.getElementById('foodTableBody').replaceChildren(...(rows.length ? rows

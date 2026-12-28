@@ -19,30 +19,31 @@ user-facing strings stay French.
 
 ```bash
 # Run the full stack locally (build + run, port 8090 by default; 8080 is often taken)
-docker compose up -d --build
+INIT_DB=true docker compose up -d --build   # INIT_DB only the first time: creates the database
 curl localhost:8090/api/healthz
 
 # Run the server directly without Docker (Go 1.26+)
 go build ./... && go vet ./...
-go run ./cmd/server            # serves on :8080, db at ./data/aliment.db
+go run ./cmd/server            # serves on :8080, db at ./data/aliment.db (must exist, or INIT_DB=true)
+go run ./cmd/server backup > copy.db   # consistent, checked copy, even while the server runs
 
 # Tear down (keep data) / wipe the SQLite volume
 docker compose down
 docker compose down -v
 ```
 
-Env vars (see [cmd/server/main.go](cmd/server/main.go)): `ADDR`, `DB_PATH`, `STATIC_DIR`,
+Env vars (see [cmd/server/main.go](cmd/server/main.go)): `ADDR`, `DB_PATH`, `STATIC_DIR`, `INIT_DB`,
 `ADMIN_USERNAME`, `ADMIN_PASSWORD` (first run only), `COOKIE_SECURE`, `TRUST_PROXY`
 (rate limiting reads `X-Forwarded-For`), and `HOST_IP` and `HOST_PORT` for compose. Tests: `go test ./...`.
 
 ## Deployment
 
 Target: Docker, both local and on a Raspberry Pi 2 (ARMv7), behind the Pi's existing
-HAProxy (TLS termination). Multi-arch image via `docker buildx` is still TODO. The SQLite
-DB lives on a mounted volume (`/data`), never in the container layer.
+HAProxy (TLS termination). The ARM image is cross-compiled on the PC: keep the final stage of the
+Dockerfile free of `RUN`, which would need an emulator. The SQLite DB lives on a mounted volume
+(`/data`), never in the container layer. [scripts/backup.sh](scripts/backup.sh) is meant for cron.
 
-The old GitHub Pages flow ([.github/workflows/main.yaml](.github/workflows/main.yaml),
-publishing `html/` to `gh-pages`) predates this migration and will be retired.
+The old static site is still served from the `gh-pages` branch: keep it until the domain moves to the Pi.
 
 ## Architecture
 
@@ -119,14 +120,15 @@ Frontend details:
 Admin accounts only get the admin panel, settings and guide (`ADMIN_MODES` in `router.js`); the panel is
 split into views (`showAdminView()`: requests, suggestions, foods, users, history, logs).
 
-1. **Search/Explore** - `search()` filters `this.foods` by accent-insensitive text match
-   (`normalize()`) plus multi-select category and rating tag filters.
+1. **Search/Explore** - `search()` filters `this.foods` with `findFoods()` (start of words, ignoring accents and
+   plurals, then one typo) plus multi-select category and rating tag filters, folded on phones.
 2. **Game/Guess** - binary like/dislike guess. The split is hardcoded in `makeGuess()`:
    ratings `0,1` = "dislike", `2,3,4,5` = "like". If you change the rating scale or this
    threshold, update both. Tracks score/streak/total in-memory; only the best streak persists
    (`/api/records` when logged in, localStorage key `best-streak` for visitors).
 3. **Suggest** - logged-in users propose foods; accepting one in the admin panel adds it to the catalog.
 4. **Rate** - hidden for users without a profile, such as the admin; quick cards (default for an empty profile), list, history.
+   The cards start with `STARTER_FOODS`, the same for everyone; its names must match the catalog.
 5. **Compare / Families** - both read `/api/compare`; the aggregation is client-side in `social.js`.
 
 Swipe (`attachSwipe()`) and keyboard (`handleKey()`) drive both the game and the quick cards.

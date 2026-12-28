@@ -2,6 +2,19 @@
 
 const QUICK_ACTIONS = { left: 1, right: 3, up: 5, down: 'skip' };
 
+// Common foods, rated first by everyone: people who each rate a few foods at random
+// have too few in common to be compared. The first STARTER_SIZE of them that are in
+// the catalog are used.
+const STARTER_SIZE = 40;
+const STARTER_FOODS = [
+    'Poulet', 'Tomate crue', 'Fraise', 'Pâtes', 'Saumon', 'Camembert', 'Pizza', 'Carotte', 'Café', 'Œuf',
+    'Champignon', 'Banane', 'Crevette', 'Riz', 'Courgette', 'Raclette', 'Steak haché', 'Avocat', 'Moutarde', 'Épinard',
+    'Chocolat noir', 'Thon', 'Oignon', 'Bleu', 'Frites', 'Pomme', 'Aubergine', 'Sushi', 'Jambon blanc', 'Brocoli',
+    'Moule', 'Yaourt', 'Haricot vert', 'Coriandre', "Gigot d'agneau", 'Ananas', 'Soupe de légumes', 'Olive', 'Chèvre', 'Betterave',
+    'Lentille', 'Poivron', 'Noix de coco', 'Ail', 'Cabillaud', 'Concombre', 'Endive cuite', 'Huître', 'Melon', 'Thé',
+    'Curry', 'Entrecôte', 'Chou-fleur', 'Citron', 'Pomme de terre', 'Saucisses', 'Feta', 'Couscous', 'Petit pois', 'Mangue'
+];
+
 Object.assign(FoodApp.prototype, {
     setupRating() {
         document.getElementById('rateSearch').addEventListener('input', () => this.renderRateList());
@@ -42,15 +55,19 @@ Object.assign(FoodApp.prototype, {
         this.rateFoods = res && res.ok ? res.data : [];
         this.rateError = res && !res.ok ? apiError(res) : '';
 
-        // Shuffled so that a new user does not rate 40 vegetables in a row.
-        const queue = this.rateFoods.filter(food => food.rating === '');
+        const byName = new Map(this.rateFoods.map(food => [this.normalize(food.name), food]));
+        this.starterFoods = STARTER_FOODS.map(name => byName.get(this.normalize(name))).filter(Boolean).slice(0, STARTER_SIZE);
+
+        // The others are shuffled so that nobody rates 40 vegetables in a row.
+        const unrated = food => food.rating === '';
+        const queue = this.rateFoods.filter(food => unrated(food) && !this.starterFoods.includes(food));
         for (let i = queue.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [queue[i], queue[j]] = [queue[j], queue[i]];
         }
-        this.quick = { queue, done: [], busy: false };
+        this.quick = { queue: [...this.starterFoods.filter(unrated), ...queue], done: [], busy: false };
 
-        const isNew = this.rateFoods.length > 0 && queue.length === this.rateFoods.length;
+        const isNew = this.rateFoods.length > 0 && this.rateFoods.every(unrated);
         this.showRateView(isNew ? 'quick' : this.rateView);
     },
 
@@ -75,10 +92,15 @@ Object.assign(FoodApp.prototype, {
         const done = this.quick.done.filter(({ food, answer }) => food.rating === (answer === 'skip' ? '' : answer));
         this.quick.done = done;
         while (queue.length && queue[0].rating !== '') queue.shift(); // rated from the list meanwhile
-        const rated = this.rateFoods.filter(food => food.rating !== '').length;
+        const countRated = foods => foods.filter(food => food.rating !== '').length;
+        const rated = countRated(this.rateFoods);
         const total = this.rateFoods.length;
-        document.getElementById('quickProgress').textContent = `${rated} / ${total} aliments notés`;
-        document.getElementById('quickBar').style.width = `${total ? rated / total * 100 : 0}%`;
+        // A first goal within reach, before the whole catalog.
+        const starting = this.starterFoods.includes(queue[0]);
+        const [count, goal] = starting ? [countRated(this.starterFoods), this.starterFoods.length] : [rated, total];
+        document.getElementById('quickProgress').textContent = starting
+            ? `Pour commencer : ${count} / ${goal} aliments courants notés` : `${count} / ${goal} aliments notés`;
+        document.getElementById('quickBar').style.width = `${goal ? count / goal * 100 : 0}%`;
         document.getElementById('quickUndo').disabled = done.length === 0;
 
         const food = queue[0];
@@ -133,9 +155,7 @@ Object.assign(FoodApp.prototype, {
 
     // ---- Full list ----
     renderRateList() {
-        const query = this.normalize(document.getElementById('rateSearch').value);
-        const rows = this.rateFoods
-            .filter(food => this.matches(food, query))
+        const rows = this.findFoods(this.rateFoods, document.getElementById('rateSearch').value).foods
             .map(food => this.buildRateRow(food));
         document.getElementById('rateList').replaceChildren(
             ...(rows.length ? rows : [emptyMessage(this.rateError || 'Aucun aliment.')]));

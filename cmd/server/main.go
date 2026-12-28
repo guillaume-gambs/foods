@@ -1,6 +1,7 @@
 // Command server runs the Guillaume Gastronomic Gauge backend: it opens the
 // SQLite database, seeds it from the legacy foods.json on first run, and serves
-// the API plus the static frontend.
+// the API plus the static frontend. "server backup" writes a copy of the database
+// to the standard output, even while the server runs.
 package main
 
 import (
@@ -25,12 +26,33 @@ import (
 )
 
 func main() {
+	switch {
+	case len(os.Args) == 1:
+		serve()
+	case len(os.Args) == 2 && os.Args[1] == "backup":
+		if err := db.Backup(databasePath(), os.Stdout); err != nil {
+			log.Fatalf("backup: %v", err)
+		}
+	default:
+		log.Fatal("usage: server [backup]")
+	}
+}
+
+func databasePath() string { return env("DB_PATH", "data/aliment.db") }
+
+func serve() {
 	addr := env("ADDR", ":8080")
-	dbPath := env("DB_PATH", "data/aliment.db")
+	dbPath := databasePath()
 	staticDir := env("STATIC_DIR", "html")
 	cookieSecure := os.Getenv("COOKIE_SECURE") == "true"
 	trustProxy := os.Getenv("TRUST_PROXY") == "true"
 
+	// A wrong path or an unmounted volume must not pass for a new, empty site.
+	if os.Getenv("INIT_DB") != "true" {
+		if err := db.CheckExists(dbPath); err != nil {
+			log.Fatalf("%v: check DB_PATH and the volume, or set INIT_DB=true to create a new database", err)
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		log.Fatalf("create data dir: %v", err)
 	}
