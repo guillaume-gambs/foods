@@ -4,6 +4,7 @@
 #
 #   BACKUP_DIR     where to keep them (default: data/backups/auto, in the repository)
 #   BACKUP_KEEP    how many to keep (default: 30)
+#   BACKUP_SERVICE name of the compose service (default: app)
 #   BACKUP_REMOTE  rsync destination outside this machine, such as user@nas:backups/aliment
 set -eu
 umask 077
@@ -11,6 +12,7 @@ cd "$(dirname "$0")/.."
 
 dir=${BACKUP_DIR:-data/backups/auto}
 keep=${BACKUP_KEEP:-30}
+service=${BACKUP_SERVICE:-app}
 case $keep in
     '' | *[!0-9]* | 0) echo "BACKUP_KEEP must be a positive number" >&2; exit 1 ;;
 esac
@@ -18,7 +20,7 @@ esac
 mkdir -p "$dir"
 file="$dir/aliment-$(date +%Y-%m-%d-%H%M%S).db"
 trap 'rm -f "$file.part"' EXIT
-docker compose exec -T app /app/server backup > "$file.part"
+docker compose exec -T "$service" /app/server backup > "$file.part"
 mv "$file.part" "$file"
 echo "saved $file ($(wc -c < "$file") bytes)"
 

@@ -25,6 +25,7 @@ curl localhost:8090/api/healthz
 # Run the server directly without Docker (Go 1.26+)
 go build ./... && go vet ./...
 go run ./cmd/server            # serves on :8080, db at ./data/aliment.db (must exist, or INIT_DB=true)
+go run ./cmd/server reset-password admin   # prints a new password
 go run ./cmd/server backup > copy.db   # consistent, checked copy, even while the server runs
 
 # Tear down (keep data) / wipe the SQLite volume

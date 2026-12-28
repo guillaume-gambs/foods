@@ -1,7 +1,8 @@
 // Command server runs the Guillaume Gastronomic Gauge backend: it opens the
 // SQLite database, seeds it from the legacy foods.json on first run, and serves
 // the API plus the static frontend. "server backup" writes a copy of the database
-// to the standard output, even while the server runs.
+// to the standard output, and "server reset-password <username>" gives an account a
+// new password. Both work while the server runs.
 package main
 
 import (
@@ -10,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -33,9 +35,28 @@ func main() {
 		if err := db.Backup(databasePath(), os.Stdout); err != nil {
 			log.Fatalf("backup: %v", err)
 		}
+	case len(os.Args) == 3 && os.Args[1] == "reset-password":
+		resetPassword(os.Args[2])
 	default:
-		log.Fatal("usage: server [backup]")
+		log.Fatal("usage: server [backup | reset-password <username>]")
 	}
+}
+
+// resetPassword prints a new password for the account.
+func resetPassword(username string) {
+	if err := db.CheckExists(databasePath()); err != nil {
+		log.Fatal(err)
+	}
+	conn, err := db.Open(databasePath())
+	if err != nil {
+		log.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+	password, err := auth.ResetPassword(conn, username)
+	if err != nil {
+		log.Fatalf("reset password: %v", err)
+	}
+	fmt.Println(password)
 }
 
 func databasePath() string { return env("DB_PATH", "data/aliment.db") }

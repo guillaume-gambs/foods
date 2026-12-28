@@ -147,12 +147,11 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.confirmed(w, r) {
 		return
 	}
-	token, err := auth.NewToken()
+	password, err := auth.NewPassword()
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	password := token[:16] // 96 random bits
 	hash, err := auth.Hash(password)
 	if err != nil {
 		serverError(w, err)

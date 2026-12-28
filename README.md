@@ -57,27 +57,42 @@ docker compose up -d
 Les fichiers `-wal` et `-shm` doivent partir avec l'ancienne base : laissés sur place, ils seraient
 rejoués sur la base restaurée et l'abîmeraient.
 
+## Mot de passe perdu
+
+Un utilisateur s'adresse à un administrateur. Un administrateur en obtient un nouveau depuis le serveur, sans
+l'arrêter ; ses sessions sont fermées et l'action est inscrite au journal :
+
+```bash
+sudo docker exec aliment /app/server reset-password admin   # sur le Pi
+go run ./cmd/server reset-password admin                    # en local
+```
+
+La commande affiche un mot de passe temporaire, à changer aussitôt dans Paramètres. Après 5 échecs, la connexion
+reste bloquée jusqu'à 15 minutes.
+
 ## Image pour le Raspberry Pi
 
 L'image se construit sur le PC, sans émulateur : le binaire est compilé pour ARMv7 par le PC lui-même.
 
 ```bash
-docker buildx build --platform linux/arm/v7 -t aliment:dev --load .
-docker save aliment:dev | ssh <pi> docker load
-docker compose up -d --no-build      # sur le Pi, avec docker-compose.yml et scripts/
+docker buildx build --platform linux/arm/v7 -t aliment:pi --load .
+docker save -o aliment-pi.tar aliment:pi && scp aliment-pi.tar <pi>:
+ssh <pi> 'sudo docker load -i aliment-pi.tar && cd /data/docker && sudo docker compose up -d aliment'
 ```
 
-`aliment:dev` désigne ensuite l'image ARM sur le PC : `docker compose up -d --build` y remet celle du PC.
+Sur le Pi, l'application est le service `aliment` de `/data/docker/docker-compose.yml`, avec `COOKIE_SECURE=true` et
+`TRUST_PROXY=true`. Elle ne publie aucun port : seul HAProxy la joint, par le réseau Docker. Sa base est dans
+`/data/docker/aliment/data`, qui doit appartenir à l'utilisateur 10001.
 
 ## Sauvegardes
 
 `scripts/backup.sh` copie la base du conteneur, serveur allumé, vérifie la copie, garde les 30 dernières
 et les envoie sur une autre machine. Sans `BACKUP_REMOTE`, elles restent sur la même carte SD que la
-base, donc ne protègent pas d'une panne. Dans la crontab d'un utilisateur du groupe `docker` :
+base, donc ne protègent pas d'une panne. Dans la crontab de root :
 
 ```cron
 MAILTO=""
-15 4 * * * BACKUP_REMOTE=user@nas:backups/aliment /opt/aliment/scripts/backup.sh >> /opt/aliment/backup.log 2>&1
+15 4 * * * BACKUP_SERVICE=aliment BACKUP_DIR=/data/docker/aliment/backups BACKUP_REMOTE=user@nas:backups/aliment /data/docker/aliment/scripts/backup.sh >> /data/docker/aliment/backup.log 2>&1
 ```
 
 `rsync` doit être installé des deux côtés, avec une clé SSH sans mot de passe réservée à cet usage. Les
@@ -241,7 +256,7 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
 - [x] Adapter le frontend pour consommer l'API au lieu de `foods.json`
 - [x] Dockerfile multi-stage (binaire Go -> Alpine, ~21 Mo) + `docker compose`
       (un service app), base SQLite sur volume monté
-- [x] Image ARMv7 construite sur le PC via `docker buildx` (jamais encore lancée sur le Pi)
+- [x] Image ARMv7 construite sur le PC via `docker buildx`, testée sur le Pi
 
 ### Phase 2 - Authentification et profils
 
@@ -306,8 +321,9 @@ Les classements jour/mois/all-time sont de simples requêtes sur `game_scores` f
       bloquer ainsi un compte dont il connaît l'identifiant, admin compris
 - [x] Protection CSRF sur les endpoints de modification
 - [x] Validation des entrées + requêtes paramétrées (anti-injection SQL)
-- [ ] HTTPS : terminaison TLS par le HAProxy existant sur le Pi (app en HTTP derrière) ;
-      penser à `X-Forwarded-For` pour que le rate limiting voie la vraie IP cliente
+- [x] HTTPS : terminaison TLS par le HAProxy existant sur le Pi, qui transmet la vraie IP cliente
+      (`X-Forwarded-For`) au rate limiting
+- [x] Mise en service le 2026-12-28 : vraie base sur le Pi, `foods.gambs.eu` pointe vers lui
 - [ ] Intégrité des scores : un score est soumis par le client donc falsifiable. Mitiger
       (état de jeu côté serveur ou session signée) ou assumer que c'est un jeu pour s'amuser
 - [x] Script de sauvegarde vérifiée, avec rotation et copie hors du Pi (`scripts/backup.sh`)
